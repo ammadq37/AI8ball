@@ -1,0 +1,564 @@
+import { AI_TIERS, CLOTHS, CUES, CURRENCY_NAME, MATCH_STAKES, REFILL_AMOUNT } from '../data/catalog.js';
+import { renderClothPreview, renderCuePreview } from '../render/tableRenderer.js';
+import { store } from '../game/store.js';
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function statBarRow(label, value) {
+  const row = el('div', 'stat-row');
+  row.appendChild(el('span', 'stat-label', label));
+  const track = el('div', 'stat-track');
+  const fill = el('div', 'stat-fill');
+  fill.style.width = `${Math.max(10, Math.min(100, value))}%`;
+  track.appendChild(fill);
+  row.appendChild(track);
+  row.appendChild(el('span', 'stat-val', String(value)));
+  return row;
+}
+
+export class ModalManager {
+  constructor({ modalBackdrop, modalBody, modalTitle, modalSubtitle, modalHeaderExtra, modalCloseBtn, onToast, onEquipChanged }) {
+    this.backdrop = modalBackdrop;
+    this.body = modalBody;
+    this.title = modalTitle;
+    this.subtitle = modalSubtitle;
+    this.headerExtra = modalHeaderExtra;
+    this.closeBtn = modalCloseBtn;
+    this.onToast = onToast;
+    this.onEquipChanged = onEquipChanged;
+    this.activeModal = null;
+
+    this.closeBtn.addEventListener('click', () => this.close());
+    this.backdrop.addEventListener('click', (e) => {
+      if (e.target === this.backdrop) this.close();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.activeModal) this.close();
+    });
+  }
+
+  open(id, title, subtitle = '') {
+    this.activeModal = id;
+    this.title.textContent = title;
+    this.subtitle.textContent = subtitle;
+    this.headerExtra.innerHTML = '';
+    this.body.innerHTML = '';
+    this.backdrop.hidden = false;
+  }
+
+  close() {
+    this.activeModal = null;
+    this.backdrop.hidden = true;
+    this.body.innerHTML = '';
+    this.headerExtra.innerHTML = '';
+  }
+
+  openStore(initialTab = 'cues') {
+    let tab = initialTab;
+    const render = () => {
+      this.open('store', 'Pro Shop & Armory', `Spend ${CURRENCY_NAME} to unlock tournament cues and cloth weaves.`);
+      const wallet = el('div', 'wallet-chip-pill', `${store.getChips().toLocaleString()} ${CURRENCY_NAME}`);
+      this.headerExtra.appendChild(wallet);
+
+      const topRow = el('div', 'modal-tabs-row');
+      const tabs = el('div', 'segmented-tabs');
+      const cueTab = el('button', `seg-tab${tab === 'cues' ? ' is-active' : ''}`, `Cues (${CUES.length})`);
+      cueTab.id = 'store-tab-cues';
+      const clothTab = el('button', `seg-tab${tab === 'cloths' ? ' is-active' : ''}`, `Table Cloths (${CLOTHS.length})`);
+      clothTab.id = 'store-tab-cloths';
+      cueTab.onclick = () => { tab = 'cues'; render(); };
+      clothTab.onclick = () => { tab = 'cloths'; render(); };
+      tabs.append(cueTab, clothTab);
+      topRow.appendChild(tabs);
+
+      if (store.canRefill()) {
+        const refillBtn = el('button', 'btn btn-brass btn-sm', `House Refill +${REFILL_AMOUNT} ${CURRENCY_NAME}`);
+        refillBtn.id = 'store-refill-btn';
+        refillBtn.onclick = () => {
+          const res = store.claimHouseRefill();
+          if (res.ok) {
+            this.onToast(`+${res.amount} ${CURRENCY_NAME} added from the house!`);
+            render();
+          }
+        };
+        topRow.appendChild(refillBtn);
+      }
+      this.body.appendChild(topRow);
+
+      const grid = el('div', tab === 'cues' ? 'catalog-grid cues-grid' : 'catalog-grid cloths-grid');
+
+      if (tab === 'cues') {
+        const equippedId = store.profile.equippedCueId;
+        for (const cue of CUES) {
+          const owned = store.ownsCue(cue.id);
+          const equipped = equippedId === cue.id;
+          const card = el('article', `catalog-card${equipped ? ' is-equipped' : ''}`);
+          card.dataset.cueId = cue.id;
+
+          const head = el('div', 'card-head');
+          const titleWrap = el('div');
+          titleWrap.appendChild(el('h3', 'card-title', cue.name));
+          titleWrap.appendChild(el('span', 'card-tier', cue.tier));
+          head.appendChild(titleWrap);
+          head.appendChild(el('span', 'card-price', owned ? 'Owned' : `${cue.price} ${CURRENCY_NAME}`));
+          card.appendChild(head);
+
+          const preview = document.createElement('canvas');
+          preview.className = 'cue-preview-canvas';
+          card.appendChild(preview);
+
+          card.appendChild(el('p', 'card-desc', cue.description));
+
+          const stats = el('div', 'stat-list');
+          stats.append(
+            statBarRow('Power', cue.power),
+            statBarRow('Spin', cue.spin),
+            statBarRow('Aim', cue.aim),
+            statBarRow('Control', cue.control)
+          );
+          card.appendChild(stats);
+
+          const action = el('button', equipped ? 'btn btn-ghost btn-block' : owned ? 'btn btn-secondary btn-block' : 'btn btn-brass btn-block');
+          action.id = `store-cue-btn-${cue.id}`;
+          action.disabled = equipped;
+          action.textContent = equipped ? 'Equipped' : owned ? 'Equip Cue' : `Buy · ${cue.price} ${CURRENCY_NAME}`;
+          action.onclick = () => {
+            if (owned) {
+              store.equipCue(cue.id);
+              this.onEquipChanged('cue', cue);
+              this.onToast(`Equipped ${cue.name}`);
+            } else {
+              const res = store.buyCue(cue.id);
+              if (!res.ok) {
+                this.onToast(res.error, true);
+                return;
+              }
+              this.onEquipChanged('cue', cue);
+              this.onToast(`Unlocked & equipped ${cue.name}!`);
+            }
+            render();
+          };
+          card.appendChild(action);
+          grid.appendChild(card);
+
+          requestAnimationFrame(() => renderCuePreview(preview, cue));
+        }
+      } else {
+        const equippedId = store.profile.equippedClothId;
+        for (const cloth of CLOTHS) {
+          const owned = store.ownsCloth(cloth.id);
+          const equipped = equippedId === cloth.id;
+          const card = el('article', `catalog-card${equipped ? ' is-equipped' : ''}`);
+          card.dataset.clothId = cloth.id;
+
+          const head = el('div', 'card-head');
+          const titleWrap = el('div');
+          titleWrap.appendChild(el('h3', 'card-title', cloth.name));
+          titleWrap.appendChild(el('span', 'card-tier', `${cloth.speedLabel} Felt`));
+          head.appendChild(titleWrap);
+          head.appendChild(el('span', 'card-price', owned ? 'Owned' : `${cloth.price} ${CURRENCY_NAME}`));
+          card.appendChild(head);
+
+          const preview = document.createElement('canvas');
+          preview.className = 'cloth-preview-canvas';
+          card.appendChild(preview);
+
+          card.appendChild(el('p', 'card-desc', cloth.description));
+
+          const stats = el('div', 'stat-list');
+          stats.append(
+            statBarRow('Roll Speed', cloth.speedRating),
+            statBarRow('Friction', Math.round((cloth.muRoll / 0.015) * 100))
+          );
+          card.appendChild(stats);
+
+          const action = el('button', equipped ? 'btn btn-ghost btn-block' : owned ? 'btn btn-secondary btn-block' : 'btn btn-brass btn-block');
+          action.id = `store-cloth-btn-${cloth.id}`;
+          action.disabled = equipped;
+          action.textContent = equipped ? 'Equipped' : owned ? 'Equip Cloth' : `Buy · ${cloth.price} ${CURRENCY_NAME}`;
+          action.onclick = () => {
+            if (owned) {
+              store.equipCloth(cloth.id);
+              this.onEquipChanged('cloth', cloth);
+              this.onToast(`Switched cloth to ${cloth.name}`);
+            } else {
+              const res = store.buyCloth(cloth.id);
+              if (!res.ok) {
+                this.onToast(res.error, true);
+                return;
+              }
+              this.onEquipChanged('cloth', cloth);
+              this.onToast(`Unlocked & equipped ${cloth.name}!`);
+            }
+            render();
+          };
+          card.appendChild(action);
+          grid.appendChild(card);
+
+          requestAnimationFrame(() => renderClothPreview(preview, cloth));
+        }
+      }
+
+      this.body.appendChild(grid);
+    };
+    render();
+  }
+
+  openLoadout(kind = 'cloths') {
+    let tab = kind;
+    const render = () => {
+      this.open('loadout', 'Customize Table & Cue', 'Instantly swap your cloth design or cue stick mid-session.');
+      const tabs = el('div', 'segmented-tabs');
+      const clothTab = el('button', `seg-tab${tab === 'cloths' ? ' is-active' : ''}`, 'Table Cloth');
+      const cueTab = el('button', `seg-tab${tab === 'cues' ? ' is-active' : ''}`, 'Cue Stick');
+      clothTab.onclick = () => { tab = 'cloths'; render(); };
+      cueTab.onclick = () => { tab = 'cues'; render(); };
+      tabs.append(clothTab, cueTab);
+      this.body.appendChild(tabs);
+
+      const list = el('div', 'quick-grid');
+      if (tab === 'cloths') {
+        for (const cloth of CLOTHS) {
+          const owned = store.ownsCloth(cloth.id);
+          const equipped = store.profile.equippedClothId === cloth.id;
+          const card = el('div', `quick-card${equipped ? ' is-equipped' : ''}${!owned ? ' is-locked' : ''}`);
+          const preview = document.createElement('canvas');
+          preview.className = 'cloth-preview-canvas mini';
+          card.appendChild(preview);
+          const info = el('div', 'quick-info');
+          info.appendChild(el('strong', '', cloth.name));
+          info.appendChild(el('span', '', `${cloth.speedLabel} · ${owned ? (equipped ? 'Active' : 'Owned') : `${cloth.price} ${CURRENCY_NAME}`}`));
+          card.appendChild(info);
+          card.onclick = () => {
+            if (owned) {
+              store.equipCloth(cloth.id);
+              this.onEquipChanged('cloth', cloth);
+              this.onToast(`Cloth changed to ${cloth.name}`);
+              render();
+            } else {
+              this.openStore('cloths');
+            }
+          };
+          list.appendChild(card);
+          requestAnimationFrame(() => renderClothPreview(preview, cloth));
+        }
+      } else {
+        for (const cue of CUES) {
+          const owned = store.ownsCue(cue.id);
+          const equipped = store.profile.equippedCueId === cue.id;
+          const card = el('div', `quick-card${equipped ? ' is-equipped' : ''}${!owned ? ' is-locked' : ''}`);
+          const preview = document.createElement('canvas');
+          preview.className = 'cue-preview-canvas mini';
+          card.appendChild(preview);
+          const info = el('div', 'quick-info');
+          info.appendChild(el('strong', '', cue.name));
+          info.appendChild(el('span', '', `PWR ${cue.power} · SPN ${cue.spin} · ${owned ? (equipped ? 'Active' : 'Owned') : `${cue.price} ${CURRENCY_NAME}`}`));
+          card.appendChild(info);
+          card.onclick = () => {
+            if (owned) {
+              store.equipCue(cue.id);
+              this.onEquipChanged('cue', cue);
+              this.onToast(`Cue changed to ${cue.name}`);
+              render();
+            } else {
+              this.openStore('cues');
+            }
+          };
+          list.appendChild(card);
+          requestAnimationFrame(() => renderCuePreview(preview, cue));
+        }
+      }
+      this.body.appendChild(list);
+
+      const foot = el('div', 'modal-footer-bar');
+      const storeBtn = el('button', 'btn btn-brass', 'Browse Pro Shop');
+      storeBtn.onclick = () => this.openStore(tab);
+      foot.appendChild(storeBtn);
+      this.body.appendChild(foot);
+    };
+    render();
+  }
+
+  openPlayMenu({
+    onStartPassAndPlay,
+    onCreateRoom,
+    onJoinRoom,
+    onLoadTurnCode,
+    onExportTurnCode,
+    onStartAi,
+    onStartPractice,
+    activeRoomCode = null,
+    canExportTurn = false,
+    initialTab = 'pass-play'
+  }) {
+    let tab = initialTab;
+    let selectedStake = 50;
+    let selectedAiTier = 'rookie';
+
+    const render = () => {
+      this.open('play', 'Play & Turn-Based Multiplayer', 'Challenge a friend locally, share a room code, exchange turn codes, or practice solo.');
+
+      const tabs = el('div', 'segmented-tabs multi-tabs');
+      const defs = [
+        ['pass-play', '2P Pass & Play'],
+        ['rooms', 'Turn-Based Rooms'],
+        ['ai', 'vs AI'],
+        ['practice', 'Practice']
+      ];
+      for (const [id, label] of defs) {
+        const b = el('button', `seg-tab${tab === id ? ' is-active' : ''}`, label);
+        b.id = `play-tab-${id}`;
+        b.onclick = () => { tab = id; render(); };
+        tabs.appendChild(b);
+      }
+      this.body.appendChild(tabs);
+
+      const panel = el('div', 'mode-panel');
+
+      if (tab === 'pass-play') {
+        const row = el('div', 'form-grid');
+        const p1Group = el('label', 'field-group');
+        p1Group.appendChild(el('span', 'field-label', 'Player 1 Name'));
+        const p1Input = document.createElement('input');
+        p1Input.id = 'pp-player1';
+        p1Input.className = 'text-input';
+        p1Input.value = store.profile.playerName || 'Player 1';
+        p1Input.maxLength = 20;
+        p1Group.appendChild(p1Input);
+
+        const p2Group = el('label', 'field-group');
+        p2Group.appendChild(el('span', 'field-label', 'Player 2 Name'));
+        const p2Input = document.createElement('input');
+        p2Input.id = 'pp-player2';
+        p2Input.className = 'text-input';
+        p2Input.value = 'Player 2';
+        p2Input.maxLength = 20;
+        p2Group.appendChild(p2Input);
+        row.append(p1Group, p2Group);
+        panel.appendChild(row);
+
+        panel.appendChild(this.buildStakePicker(selectedStake, (s) => { selectedStake = s; }));
+
+        const startBtn = el('button', 'btn btn-brass btn-lg btn-block', selectedStake > 0 ? `Start Match (${selectedStake} ${CURRENCY_NAME} Stake)` : 'Start Friendly Match');
+        startBtn.id = 'pp-start-btn';
+        startBtn.onclick = () => {
+          const p1 = p1Input.value.trim() || 'Player 1';
+          const p2 = p2Input.value.trim() || 'Player 2';
+          store.setPlayerName(p1);
+          onStartPassAndPlay({ p1, p2, stake: selectedStake });
+        };
+        panel.appendChild(startBtn);
+      } else if (tab === 'rooms') {
+        if (activeRoomCode) {
+          const activeBox = el('div', 'callout-box');
+          activeBox.appendChild(el('strong', '', `Active Room: ${activeRoomCode}`));
+          activeBox.appendChild(el('span', '', 'Share this 4-character code with your opponent to play turn by turn.'));
+          panel.appendChild(activeBox);
+        }
+
+        const cards = el('div', 'rooms-split');
+
+        // Create Room card
+        const createCard = el('div', 'mode-card');
+        createCard.appendChild(el('h3', 'card-title', 'Create Online Room'));
+        createCard.appendChild(el('p', 'card-desc', 'Generate a 4-character room code for live turn-based play with animated shot replay.'));
+        const hostInput = document.createElement('input');
+        hostInput.id = 'room-host-name';
+        hostInput.className = 'text-input';
+        hostInput.placeholder = 'Your name';
+        hostInput.value = store.profile.playerName || 'Player 1';
+        hostInput.maxLength = 20;
+        createCard.appendChild(hostInput);
+        const createBtn = el('button', 'btn btn-brass btn-block', 'Create Room');
+        createBtn.id = 'room-create-btn';
+        createBtn.onclick = async () => {
+          createBtn.disabled = true;
+          createBtn.textContent = 'Creating...';
+          try {
+            const name = hostInput.value.trim() || 'Player 1';
+            store.setPlayerName(name);
+            const room = await onCreateRoom({ hostName: name, stake: 0 });
+            const codeBanner = el('div', 'room-code-display');
+            codeBanner.id = 'created-room-code';
+            codeBanner.appendChild(el('span', 'field-label', 'Room Code'));
+            codeBanner.appendChild(el('div', 'code-big', room.code));
+            codeBanner.appendChild(el('p', 'card-desc', 'Waiting for Player 2 to join this code in another tab or device...'));
+            const copyBtn = el('button', 'btn btn-secondary btn-sm', 'Copy Code');
+            copyBtn.onclick = () => {
+              navigator.clipboard?.writeText(room.code).catch(() => {});
+              this.onToast(`Copied room code ${room.code}`);
+            };
+            codeBanner.appendChild(copyBtn);
+            createCard.appendChild(codeBanner);
+            createBtn.textContent = 'Room Active';
+          } catch (err) {
+            this.onToast(err.message, true);
+            createBtn.disabled = false;
+            createBtn.textContent = 'Create Room';
+          }
+        };
+        createCard.appendChild(createBtn);
+
+        // Join Room card
+        const joinCard = el('div', 'mode-card');
+        joinCard.appendChild(el('h3', 'card-title', 'Join Online Room'));
+        joinCard.appendChild(el('p', 'card-desc', 'Enter a friend\'s 4-character room code to take your seat at the table.'));
+        const guestInput = document.createElement('input');
+        guestInput.id = 'room-guest-name';
+        guestInput.className = 'text-input';
+        guestInput.placeholder = 'Your name';
+        guestInput.value = 'Player 2';
+        guestInput.maxLength = 20;
+        const codeInput = document.createElement('input');
+        codeInput.id = 'room-join-code';
+        codeInput.className = 'text-input code-input';
+        codeInput.placeholder = 'ABCD';
+        codeInput.maxLength = 4;
+        joinCard.append(guestInput, codeInput);
+        const joinBtn = el('button', 'btn btn-secondary btn-block', 'Join Room');
+        joinBtn.id = 'room-join-btn';
+        joinBtn.onclick = async () => {
+          joinBtn.disabled = true;
+          try {
+            await onJoinRoom({
+              code: codeInput.value.trim().toUpperCase(),
+              playerName: guestInput.value.trim() || 'Player 2'
+            });
+          } catch (err) {
+            this.onToast(err.message, true);
+            joinBtn.disabled = false;
+          }
+        };
+        joinCard.appendChild(joinBtn);
+        cards.append(createCard, joinCard);
+        panel.appendChild(cards);
+
+        // Async Turn Code Exchange (works even offline)
+        const asyncBox = el('div', 'mode-card async-card');
+        asyncBox.appendChild(el('h3', 'card-title', 'Async Turn Code Exchange'));
+        asyncBox.appendChild(el('p', 'card-desc', 'Copy the exact table & shot state as a text code to pass turns asynchronously via chat.'));
+        const asyncRow = el('div', 'async-actions');
+        const exportBtn = el('button', 'btn btn-secondary', 'Copy Current Turn Code');
+        exportBtn.id = 'export-turn-code-btn';
+        exportBtn.disabled = !canExportTurn;
+        const codeOutput = document.createElement('textarea');
+        codeOutput.id = 'turn-code-io';
+        codeOutput.className = 'turn-code-box';
+        codeOutput.rows = 2;
+        codeOutput.placeholder = 'Paste an AI8-... turn code here or click Copy Current Turn Code above.';
+        exportBtn.onclick = () => {
+          const code = onExportTurnCode();
+          codeOutput.value = code;
+          codeOutput.select();
+          navigator.clipboard?.writeText(code).catch(() => {});
+          this.onToast('Turn code generated & copied!');
+        };
+        const importBtn = el('button', 'btn btn-brass', 'Load Turn Code');
+        importBtn.id = 'load-turn-code-btn';
+        importBtn.onclick = () => {
+          try {
+            onLoadTurnCode(codeOutput.value.trim());
+          } catch (err) {
+            this.onToast(err.message || 'Invalid turn code', true);
+          }
+        };
+        asyncRow.append(exportBtn, importBtn);
+        asyncBox.append(asyncRow, codeOutput);
+        panel.appendChild(asyncBox);
+      } else if (tab === 'ai') {
+        const tierGrid = el('div', 'ai-tier-grid');
+        for (const tier of AI_TIERS) {
+          const card = el('button', `tier-card${selectedAiTier === tier.id ? ' is-selected' : ''}`);
+          card.id = `ai-tier-${tier.id}`;
+          card.appendChild(el('h3', 'card-title', tier.name));
+          card.appendChild(el('p', 'card-desc', tier.subtitle));
+          card.appendChild(el('span', 'card-price', `${tier.entryStake} ${CURRENCY_NAME} Entry → ${tier.entryStake * tier.rewardMultiplier} Pot`));
+          card.onclick = () => { selectedAiTier = tier.id; render(); };
+          tierGrid.appendChild(card);
+        }
+        panel.appendChild(tierGrid);
+
+        const activeTier = AI_TIERS.find((t) => t.id === selectedAiTier) || AI_TIERS[0];
+        const btn = el('button', 'btn btn-brass btn-lg btn-block', `Challenge ${activeTier.name} (${activeTier.entryStake} ${CURRENCY_NAME})`);
+        btn.id = 'ai-start-btn';
+        btn.onclick = () => onStartAi({ tierId: activeTier.id, stake: activeTier.entryStake });
+        panel.appendChild(btn);
+      } else if (tab === 'practice') {
+        const box = el('div', 'mode-card');
+        box.appendChild(el('h3', 'card-title', 'Free Practice Table'));
+        box.appendChild(el('p', 'card-desc', 'Experiment with draw, follow, English, cushion rebounds, and different table cloths with instant ball-in-hand and live shot telemetry. Zero Chips risked.'));
+        const btn = el('button', 'btn btn-brass btn-lg btn-block', 'Enter Practice Mode');
+        btn.id = 'practice-start-btn';
+        btn.onclick = () => onStartPractice();
+        box.appendChild(btn);
+        panel.appendChild(box);
+      }
+
+      this.body.appendChild(panel);
+    };
+    render();
+  }
+
+  buildStakePicker(selected, onChange) {
+    const wrap = el('div', 'stake-wrap');
+    wrap.appendChild(el('span', 'field-label', `Table Stake (${CURRENCY_NAME})`));
+    const row = el('div', 'stake-row');
+    for (const s of MATCH_STAKES) {
+      const btn = el('button', `stake-pill${selected === s ? ' is-active' : ''}`, s === 0 ? 'Free' : `${s}`);
+      btn.type = 'button';
+      btn.onclick = () => {
+        onChange(s);
+        row.querySelectorAll('.stake-pill').forEach((p) => p.classList.remove('is-active'));
+        btn.classList.add('is-active');
+      };
+      row.appendChild(btn);
+    }
+    wrap.appendChild(row);
+    return wrap;
+  }
+
+  openMatchOver({ winnerName, winReason, chipsWon, modeLabel, onRematch, onOpenMenu, onOpenStore }) {
+    this.open('match-over', `${winnerName} Wins!`, winReason);
+    const card = el('div', 'match-over-card');
+    if (chipsWon > 0) {
+      card.appendChild(el('div', 'reward-banner', `+${chipsWon} ${CURRENCY_NAME} Awarded`));
+    }
+    card.appendChild(el('p', 'card-desc', `${modeLabel} · Record: ${store.profile.stats.won}W / ${store.profile.stats.played}P · Best Streak: ${store.profile.stats.bestStreak}`));
+    const actions = el('div', 'match-over-actions');
+    const rematchBtn = el('button', 'btn btn-brass btn-lg', 'Rematch');
+    rematchBtn.id = 'match-rematch-btn';
+    rematchBtn.onclick = () => { this.close(); onRematch(); };
+    const storeBtn = el('button', 'btn btn-secondary', 'Pro Shop');
+    storeBtn.onclick = () => onOpenStore();
+    const menuBtn = el('button', 'btn btn-ghost', 'Switch Mode');
+    menuBtn.onclick = () => onOpenMenu();
+    actions.append(rematchBtn, storeBtn, menuBtn);
+    card.appendChild(actions);
+    this.body.appendChild(card);
+  }
+
+  openHelp() {
+    this.open('help', 'Controls & 8-Ball Guide', 'Built for both mouse and touchscreens.');
+    const grid = el('div', 'help-grid');
+    const items = [
+      ['Aim (Mouse / Touch)', 'Drag anywhere on the felt to rotate your cue sightline. Desktop wheel nudges angle; use the knurled Fine-Aim wheel for 0.08× micro precision.'],
+      ['Power & Strike', 'Pull the cue power bar down (or right on compact mobile portrait) and release to shoot. Slide back under 4% or tap Cancel to abort.'],
+      ['Spin / English', 'Open the cue-ball Spin badge to place the tip contact point for Follow (top), Draw (back), or Left/Right English. Max safe tip offset scales with your cue\'s Spin stat.'],
+      ['Ball in Hand & Calling 8', 'On the break or after an opponent foul, drag the glowing cue ball directly. When shooting the 8-ball, tap any pocket ring to call your target pocket.'],
+      ['Keyboard Shortcuts', 'Arrow Left/Right aim · Hold Shift for ultra-fine · Hold Space to charge & release to shoot · R resets spin · Esc cancels.'],
+      ['Single Currency (Chips)', 'Earn Chips by winning matches, sinking balls on the break, banks, combos, and called 8-ball finishes. Unlock new cloths (with unique friction!) and pro cues in the Pro Shop.']
+    ];
+    for (const [title, desc] of items) {
+      const box = el('div', 'mode-card');
+      box.appendChild(el('h3', 'card-title', title));
+      box.appendChild(el('p', 'card-desc', desc));
+      grid.appendChild(box);
+    }
+    this.body.appendChild(grid);
+  }
+}

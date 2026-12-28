@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Apex 8-Ball — Realistic Billiards & Turn-Based Multiplayer</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2318191c' stroke='%23d8b263' stroke-width='3'/%3E%3Ccircle cx='32' cy='27' r='13' fill='%23f6f2e8'/%3E%3Ctext x='32' y='32' font-family='sans-serif' font-size='16' font-weight='700' text-anchor='middle' fill='%2318191c'%3E8%3C/text%3E%3C/svg%3E">
+  <meta name="description" content="Play realistic 8-ball pool with 3D rigid-body ball physics, cloth friction, spin, cue & cloth customization, Chips Pro Shop, and turn-based multiplayer.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles/main.css?v=2">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top HUD Bar -->
+    <header class="top-bar">
+      <div class="brand-cluster">
+        <h1 class="brand-title">Apex <span>VIII</span></h1>
+        <span id="mode-badge" class="mode-badge">2P Local</span>
+      </div>
+
+      <section class="scoreboard" aria-label="Match scoreboard">
+        <div id="player-card-0" class="player-card is-active">
+          <div class="player-meta">
+            <span id="player-name-0" class="player-name">Player 1</span>
+            <span id="player-group-0" class="player-group">Open</span>
+          </div>
+          <div id="player-balls-0" class="mini-balls-row" aria-label="Player 1 remaining balls"></div>
+        </div>
+
+        <div class="match-center">
+          <span class="pot-label" id="pot-label">Friendly</span>
+          <span class="vs-divider">VS</span>
+        </div>
+
+        <div id="player-card-1" class="player-card is-right">
+          <div class="player-meta">
+            <span id="player-name-1" class="player-name">Player 2</span>
+            <span id="player-group-1" class="player-group">Open</span>
+          </div>
+          <div id="player-balls-1" class="mini-balls-row" aria-label="Player 2 remaining balls"></div>
+        </div>
+      </section>
+
+      <div class="actions-cluster">
+        <button id="wallet-btn" class="wallet-chip-pill" type="button" title="Open Pro Shop">
+          <span class="chip-icon" aria-hidden="true"></span>
+          <span id="wallet-chips">500</span>
+          <span class="chip-unit">Chips</span>
+        </button>
+
+        <nav class="quick-actions" aria-label="Game controls">
+          <button id="btn-play-menu" class="icon-btn" type="button" title="Play & Multiplayer">Play</button>
+          <button id="btn-cloths" class="icon-btn" type="button" title="Change Cloth Design">Cloth</button>
+          <button id="btn-cues" class="icon-btn" type="button" title="Change Cue Design">Cue</button>
+          <button id="btn-store" class="icon-btn accent" type="button" title="Pro Shop Store">Store</button>
+          <button id="btn-mute" class="icon-btn icon-only" type="button" title="Toggle Sound" aria-label="Toggle sound">🔊</button>
+          <button id="btn-help" class="icon-btn icon-only" type="button" title="Controls & Rules" aria-label="Controls and rules">?</button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Live Status Banner -->
+    <div class="status-strip">
+      <div id="status-message" class="status-message">Break shot — drag cue ball behind the head string, aim, and pull back to strike.</div>
+      <div class="status-pills">
+        <button id="practice-bih-btn" class="mini-pill-btn" type="button" hidden>Ball in Hand</button>
+        <button id="practice-rack-btn" class="mini-pill-btn" type="button" hidden>Re-Rack</button>
+        <button id="room-turn-badge" class="mini-pill-btn" type="button" hidden>Room</button>
+        <span id="telemetry-pill" class="telemetry-pill">Ready</span>
+      </div>
+    </div>
+
+    <!-- Main Play Stage -->
+    <main class="play-stage">
+      <!-- Left Precision Rail: Spin + Fine Aim -->
+      <aside class="control-rail left-rail" aria-label="Spin and fine aim controls">
+        <div class="control-module">
+          <span class="module-label">Spin</span>
+          <button id="spin-badge-btn" class="spin-badge-btn" type="button" aria-expanded="false" aria-label="Adjust cue ball spin">
+            <canvas id="spin-badge-canvas" width="44" height="44"></canvas>
+          </button>
+        </div>
+
+        <div class="control-module fine-module">
+          <span class="module-label">Fine</span>
+          <div id="fine-aim-wheel" class="fine-aim-wheel" role="slider" aria-label="Fine aim adjustment wheel" tabindex="0">
+            <div id="fine-aim-ticks" class="fine-aim-ticks"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Pool Table Canvas Container -->
+      <div class="table-viewport" id="table-viewport">
+        <canvas id="pool-canvas" aria-label="8-ball pool table"></canvas>
+
+        <!-- Spin Control Popover -->
+        <div id="spin-popover" class="spin-popover" hidden>
+          <div class="popover-head">
+            <strong>Tip Contact (English)</strong>
+            <button id="spin-close-btn" class="popover-close" type="button" aria-label="Close spin control">×</button>
+          </div>
+          <canvas id="spin-target-canvas" class="spin-target-canvas" width="152" height="152"></canvas>
+          <div id="spin-telemetry" class="spin-telemetry">Center · Straight</div>
+          <button id="spin-reset-btn" class="btn btn-secondary btn-sm btn-block" type="button">Reset Center</button>
+        </div>
+
+        <!-- Pass-and-Play Turn Handoff / Room Waiting Overlay -->
+        <div id="turn-banner" class="turn-banner" hidden>
+          <div class="turn-banner-card">
+            <span id="turn-banner-eyebrow" class="eyebrow">Next Turn</span>
+            <h2 id="turn-banner-title">Player 2</h2>
+            <p id="turn-banner-sub">Hand the device over to take your shot.</p>
+            <button id="turn-banner-btn" class="btn btn-brass" type="button">Take Shot</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Power Rail: Pull-Back Cue Power Bar -->
+      <aside class="control-rail right-rail" aria-label="Cue power control">
+        <div class="power-module">
+          <div class="power-readout">
+            <span id="power-zone" class="power-zone" data-zone="ready">Ready</span>
+            <span id="power-pct" class="power-pct">0%</span>
+            <span id="power-speed" class="power-speed">0.0 m/s</span>
+          </div>
+
+          <div id="power-track" class="power-track" role="slider" aria-label="Pull back to strike cue ball" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+            <div class="power-zones-bg" aria-hidden="true"></div>
+            <div id="power-fill" class="power-fill"></div>
+            <div id="power-cue-visual" class="power-cue-visual" aria-hidden="true">
+              <div class="mini-cue-tip"></div>
+              <div class="mini-cue-shaft"></div>
+              <div class="mini-cue-ring"></div>
+              <div class="mini-cue-butt"></div>
+            </div>
+          </div>
+
+          <button id="power-cancel-btn" class="btn btn-ghost btn-xs" type="button" hidden>Cancel</button>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Bottom Loadout Ribbon -->
+    <footer class="bottom-strip">
+      <div class="equipped-summary">
+        <span id="equipped-cloth-label" class="summary-chip">Cloth: Tournament Emerald</span>
+        <span id="equipped-cue-label" class="summary-chip">Cue: Maple House</span>
+      </div>
+      <div class="desktop-hint">Drag table to aim · Pull bar or hold Space to shoot · Arrows fine-aim · R resets spin</div>
+    </footer>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Reusable Modal Backdrop -->
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <header class="modal-header">
+        <div>
+          <h2 id="modal-title" class="modal-title">Modal</h2>
+          <p id="modal-subtitle" class="modal-subtitle"></p>
+        </div>
+        <div class="modal-header-right">
+          <div id="modal-header-extra"></div>
+          <button id="modal-close-btn" class="modal-close" type="button" aria-label="Close modal">×</button>
+        </div>
+      </header>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

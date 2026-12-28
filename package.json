@@ -1,0 +1,14 @@
+{
+  "name": "ai8ball",
+  "version": "1.0.0",
+  "description": "Realistic 8-ball pool game with 3D rigid-body physics, touch & mouse controls, cloth & cue customization, Chips store, and turn-based multiplayer.",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
