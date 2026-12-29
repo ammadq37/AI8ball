@@ -342,8 +342,13 @@ test('tightened corner and side pockets accept clean shots and clear rail-huggin
   const cloth = getClothById('tournament-emerald');
   const radius = BALL_DIAMETER * 0.5;
 
-  // 1) Clean shot into Top-Right corner pocket (id 2)
+  // 0) Confirm tightened pro-cut drop radii
   const cornerPocket = DEFAULT_TABLE_GEOMETRY.pockets.find((p) => p.id === 2);
+  const sidePocket = DEFAULT_TABLE_GEOMETRY.pockets.find((p) => p.id === 1);
+  assert.ok(cornerPocket.dropRadius <= 0.046, `Expected corner dropRadius <= 0.046, got ${cornerPocket.dropRadius}`);
+  assert.ok(sidePocket.dropRadius <= 0.044, `Expected side dropRadius <= 0.044, got ${sidePocket.dropRadius}`);
+
+  // 1) Clean shot into Top-Right corner pocket (id 2)
   const cBall = createBall(1, HX - 0.35, HY - 0.35);
   const cAngle = Math.atan2(cornerPocket.y - cBall.y, cornerPocket.x - cBall.x);
   cBall.vx = Math.cos(cAngle) * 1.8;
@@ -354,8 +359,17 @@ test('tightened corner and side pockets accept clean shots and clear rail-huggin
   assert.notEqual(cBall.state, 'active', 'Clean corner shot should drop into tightened corner pocket');
   assert.equal(cBall.pocketId, 2);
 
+  // 1b) Off-center corner shot (24mm off) should rattle out off the tighter jaw
+  const missBall = createBall(4, HX - 0.35, HY - 0.35);
+  const missAngle = Math.atan2(cornerPocket.y + 0.024 - missBall.y, cornerPocket.x - 0.024 - missBall.x);
+  missBall.vx = Math.cos(missAngle) * 1.8;
+  missBall.vy = Math.sin(missAngle) * 1.8;
+  missBall.wx = -missBall.vy / radius;
+  missBall.wy = missBall.vx / radius;
+  runUntilStopped([missBall], cloth, 600);
+  assert.equal(missBall.state, 'active', '24mm off-center corner shot should be rejected by tightened corner jaws');
+
   // 2) Clean shot into Top-Side pocket (id 1)
-  const sidePocket = DEFAULT_TABLE_GEOMETRY.pockets.find((p) => p.id === 1);
   const sBall = createBall(2, 0, HY - 0.35);
   sBall.vx = 0;
   sBall.vy = 1.6;
@@ -430,6 +444,17 @@ test('primary sightline always reaches target balls while directional lines and 
   assert.ok(mapleMetrics.objectLineLen < 0.14, `Expected Maple House objectLineLen < 0.14m, got ${mapleMetrics.objectLineLen.toFixed(3)}`);
   assert.ok(mapleMetrics.cueLineLen < 0.09, `Expected Maple House cueLineLen < 0.09m, got ${mapleMetrics.cueLineLen.toFixed(3)}`);
   assert.equal(mapleMetrics.maxAimRange, undefined);
+
+  // Every non-standard cue (including Crimson Butterfly) stays strictly better than Maple House, while top aim is slightly nerfed
+  for (const cue of CUES.slice(1)) {
+    const m = getAimMetricsForCue(cue);
+    assert.ok(cue.aim > maple.aim, `Expected ${cue.name} aim (${cue.aim}) > Maple House (${maple.aim})`);
+    assert.ok(m.objectLineLen > mapleMetrics.objectLineLen, `Expected ${cue.name} objectLineLen > Maple House`);
+    assert.ok(m.cueLineLen > mapleMetrics.cueLineLen, `Expected ${cue.name} cueLineLen > Maple House`);
+  }
+  const sovereignMetrics = getAimMetricsForCue(sovereign);
+  assert.ok(sovereignMetrics.objectLineLen <= 0.62, `Expected nerfed Gilded Sovereign objectLineLen <= 0.62m, got ${sovereignMetrics.objectLineLen.toFixed(3)}`);
+  assert.ok(sovereignMetrics.cueLineLen <= 0.38, `Expected nerfed Gilded Sovereign cueLineLen <= 0.38m, got ${sovereignMetrics.cueLineLen.toFixed(3)}`);
 
   // Max speed strictly increases with cue power stat
   const orderedByPower = [maple, rosewood, ivory, sapphire, obsidian, crimson, sovereign];

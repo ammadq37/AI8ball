@@ -64,8 +64,8 @@ export function getAimMetricsForCue(cueStats = DEFAULT_CUE_STATS) {
   const aimNorm = (aim - 20) / 80; // 0 .. 1
   return {
     aimNorm,
-    objectLineLen: 0.08 + aimNorm * 0.72, // 0.08m .. 0.80m (Maple House ~0.10m -> Gilded Sovereign ~0.78m)
-    cueLineLen: 0.05 + aimNorm * 0.43     // 0.05m .. 0.48m (Maple House ~0.06m -> Gilded Sovereign ~0.47m)
+    objectLineLen: 0.085 + aimNorm * 0.575, // 0.085m .. 0.660m (Maple House ~0.10m -> Gilded Sovereign ~0.60m)
+    cueLineLen: 0.052 + aimNorm * 0.348     // 0.052m .. 0.400m (Maple House ~0.06m -> Gilded Sovereign ~0.37m)
   };
 }
 
