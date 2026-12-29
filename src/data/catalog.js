@@ -218,7 +218,7 @@ export const CUES = [
     name: 'Maple House',
     price: 0,
     tier: 'House',
-    description: 'Dependable rock-maple starter cue with short sightline and modest power — upgrade in the Pro Shop.',
+    description: 'Dependable rock-maple starter cue with short directional aim lines and modest power — upgrade in the Pro Shop.',
     power: 32,
     spin: 65,
     aim: 22,

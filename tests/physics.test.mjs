@@ -412,7 +412,7 @@ test('break-only lower resistance produces a legal >=4-rail break without alteri
   assert.ok(ratioHead >= 0.46 && ratioHead <= 0.64, `Expected normal post-break rail ratio in [0.46, 0.64], got ${ratioHead.toFixed(3)}`);
 });
 
-test('cue aim reach, guide lengths, and max power start small on Maple House and increase with better cues', () => {
+test('primary sightline always reaches target balls while directional lines and max power scale with cue upgrades', () => {
   const maple = getCueById('maple-house');
   const rosewood = getCueById('rosewood-classic');
   const ivory = getCueById('ivory-crown');
@@ -423,13 +423,13 @@ test('cue aim reach, guide lengths, and max power start small on Maple House and
 
   assert.ok(CUES.length === 7);
 
-  // Starter metrics are compact and modest
+  // Starter metrics keep modest power and compact post-impact directional lines
   const mapleMetrics = getAimMetricsForCue(maple);
   const mapleMaxSpeed = getMaxSpeedForCue(maple);
   assert.ok(mapleMaxSpeed < 5.8, `Expected Maple House max speed < 5.8 m/s, got ${mapleMaxSpeed.toFixed(2)}`);
-  assert.ok(mapleMetrics.maxAimRange < 0.50, `Expected Maple House maxAimRange < 0.50m, got ${mapleMetrics.maxAimRange.toFixed(3)}`);
   assert.ok(mapleMetrics.objectLineLen < 0.14, `Expected Maple House objectLineLen < 0.14m, got ${mapleMetrics.objectLineLen.toFixed(3)}`);
   assert.ok(mapleMetrics.cueLineLen < 0.09, `Expected Maple House cueLineLen < 0.09m, got ${mapleMetrics.cueLineLen.toFixed(3)}`);
+  assert.equal(mapleMetrics.maxAimRange, undefined);
 
   // Max speed strictly increases with cue power stat
   const orderedByPower = [maple, rosewood, ivory, sapphire, obsidian, crimson, sovereign];
@@ -442,30 +442,6 @@ test('cue aim reach, guide lengths, and max power start small on Maple House and
   const sovereignMaxSpeed = getMaxSpeedForCue(sovereign);
   assert.ok(sovereignMaxSpeed > 8.2 && sovereignMaxSpeed < 8.6, `Expected Gilded Sovereign max speed ~8.4 m/s, got ${sovereignMaxSpeed.toFixed(2)}`);
 
-  // On a fresh rack (cue at -0.56, apex at +0.56), Maple House sightline stops well short while Ivory & Sovereign reach
-  const rack = createRack();
-  const pMapleRack = computeAimPreview(rack, 0, 0, 0, maple, DEFAULT_TABLE_GEOMETRY);
-  const pIvoryRack = computeAimPreview(rack, 0, 0, 0, ivory, DEFAULT_TABLE_GEOMETRY);
-  const pSovRack = computeAimPreview(rack, 0, 0, 0, sovereign, DEFAULT_TABLE_GEOMETRY);
-
-  assert.equal(pMapleRack.hitWithinRange, false, 'Maple House should not reach full rack distance');
-  assert.ok(pMapleRack.visibleDist <= 0.45, `Expected Maple House visibleDist <= 0.45m, got ${pMapleRack.visibleDist.toFixed(3)}`);
-  assert.equal(pMapleRack.objectPath, null);
-  assert.equal(pMapleRack.cuePath, null);
-
-  assert.equal(pIvoryRack.hitWithinRange, true, 'Ivory Crown should reach full rack distance');
-  assert.ok(pIvoryRack.objectPath !== null && pIvoryRack.cuePath !== null);
-  assert.equal(pSovRack.hitWithinRange, true, 'Gilded Sovereign should reach full rack distance');
-  assert.ok(pSovRack.objectLineLen > pIvoryRack.objectLineLen);
-  assert.ok(pSovRack.cueLineLen > pIvoryRack.cueLineLen);
-
-  // On a close angled cut shot (0.25m away, slight cut), guide lengths strictly grow with cue tier
-  const closeBalls = [createBall(0, 0, 0), createBall(1, 0.25, 0.025)];
-  const cMaple = computeAimPreview(closeBalls, 0, 0, 0, maple, DEFAULT_TABLE_GEOMETRY);
-  const cRose = computeAimPreview(closeBalls, 0, 0, 0, rosewood, DEFAULT_TABLE_GEOMETRY);
-  const cIvory = computeAimPreview(closeBalls, 0, 0, 0, ivory, DEFAULT_TABLE_GEOMETRY);
-  const cSov = computeAimPreview(closeBalls, 0, 0, 0, sovereign, DEFAULT_TABLE_GEOMETRY);
-
   const objLen = (p) => Math.hypot(p.objectPath.x2 - p.objectPath.x1, p.objectPath.y2 - p.objectPath.y1);
   const cueLen = (p) => {
     const last = p.cuePath[p.cuePath.length - 1];
@@ -473,8 +449,32 @@ test('cue aim reach, guide lengths, and max power start small on Maple House and
     return Math.hypot(last.x - first.x, last.y - first.y);
   };
 
-  assert.ok(cMaple.hitWithinRange && cRose.hitWithinRange && cIvory.hitWithinRange && cSov.hitWithinRange);
-  assert.ok(objLen(cMaple) < 0.14);
-  assert.ok(objLen(cMaple) < objLen(cRose) && objLen(cRose) < objLen(cIvory) && objLen(cIvory) < objLen(cSov));
-  assert.ok(cueLen(cMaple) < cueLen(cRose) && cueLen(cRose) < cueLen(cIvory) && cueLen(cIvory) < cueLen(cSov));
+  // On a full-length fresh rack (cue at -0.56, apex at +0.56), every cue reaches the rack
+  const rack = createRack();
+  const orderedByAim = [maple, rosewood, ivory, sapphire, obsidian, sovereign];
+  const rackPreviews = orderedByAim.map((cue) => computeAimPreview(rack, 0, 0, 0, cue, DEFAULT_TABLE_GEOMETRY));
+  for (let i = 0; i < rackPreviews.length; i++) {
+    const p = rackPreviews[i];
+    assert.equal(p.hitType, 'ball', `Expected ${orderedByAim[i].name} to reach lead rack ball`);
+    assert.ok(p.targetBallId !== null && p.objectPath !== null && p.cuePath !== null);
+    if (i > 0) {
+      assert.ok(
+        objLen(p) > objLen(rackPreviews[i - 1]),
+        `Expected ${orderedByAim[i].name} object directional line > ${orderedByAim[i - 1].name}`
+      );
+    }
+  }
+
+  // On a distant angled cut shot (1.2m away, slight cut), Maple House still reaches and shows short directional lines that grow with better cues
+  const distantBalls = [createBall(0, -0.8, 0), createBall(1, 0.4, 0.025)];
+  const dMaple = computeAimPreview(distantBalls, 0, 0, 0, maple, DEFAULT_TABLE_GEOMETRY);
+  const dRose = computeAimPreview(distantBalls, 0, 0, 0, rosewood, DEFAULT_TABLE_GEOMETRY);
+  const dIvory = computeAimPreview(distantBalls, 0, 0, 0, ivory, DEFAULT_TABLE_GEOMETRY);
+  const dSov = computeAimPreview(distantBalls, 0, 0, 0, sovereign, DEFAULT_TABLE_GEOMETRY);
+
+  assert.equal(dMaple.hitType, 'ball');
+  assert.ok(dMaple.objectPath !== null && dMaple.cuePath !== null);
+  assert.ok(objLen(dMaple) < 0.14);
+  assert.ok(objLen(dMaple) < objLen(dRose) && objLen(dRose) < objLen(dIvory) && objLen(dIvory) < objLen(dSov));
+  assert.ok(cueLen(dMaple) < cueLen(dRose) && cueLen(dRose) < cueLen(dIvory) && cueLen(dIvory) < cueLen(dSov));
 });

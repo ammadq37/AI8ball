@@ -773,35 +773,19 @@ export class TableRenderer {
 
   drawAimOverlay(ctx, preview, isTargetLegal, needsCallPocket) {
     const start = this.worldToScreen(preview.startX, preview.startY);
-    const end = this.worldToScreen(preview.visibleEndX ?? preview.ghostX, preview.visibleEndY ?? preview.ghostY);
-    const hitWithinRange = preview.hitWithinRange !== false;
     const ghost = this.worldToScreen(preview.ghostX, preview.ghostY);
     const r = BALL_RADIUS * this.scale;
 
     ctx.save();
-    // Primary sightline from cue ball toward ghost ball (capped by cue aim range)
+    // Primary sightline always extends from cue ball to ghost ball contact point
+    ctx.strokeStyle = isTargetLegal ? 'rgba(252, 246, 228, 0.78)' : 'rgba(229, 98, 86, 0.85)';
     ctx.lineWidth = 1.75;
     ctx.setLineDash([5, 5]);
-    if (hitWithinRange) {
-      ctx.strokeStyle = isTargetLegal ? 'rgba(252, 246, 228, 0.78)' : 'rgba(229, 98, 86, 0.85)';
-    } else {
-      const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
-      const rgb = isTargetLegal ? '252, 246, 228' : '229, 98, 86';
-      grad.addColorStop(0, `rgba(${rgb}, 0.80)`);
-      grad.addColorStop(0.68, `rgba(${rgb}, 0.58)`);
-      grad.addColorStop(1, `rgba(${rgb}, 0)`);
-      ctx.strokeStyle = grad;
-    }
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
-    ctx.lineTo(end.x, end.y);
+    ctx.lineTo(ghost.x, ghost.y);
     ctx.stroke();
     ctx.setLineDash([]);
-
-    if (!hitWithinRange) {
-      ctx.restore();
-      return;
-    }
 
     // Ghost ball impact circle
     ctx.strokeStyle = isTargetLegal ? 'rgba(252, 246, 228, 0.88)' : 'rgba(235, 92, 82, 0.92)';
@@ -827,6 +811,7 @@ export class TableRenderer {
       const o2 = this.worldToScreen(preview.objectPath.x2, preview.objectPath.y2);
       const grad = ctx.createLinearGradient(o1.x, o1.y, o2.x, o2.y);
       grad.addColorStop(0, needsCallPocket ? 'rgba(242, 205, 114, 0.95)' : 'rgba(255, 250, 232, 0.9)');
+      grad.addColorStop(0.55, needsCallPocket ? 'rgba(242, 205, 114, 0.78)' : 'rgba(255, 250, 232, 0.78)');
       grad.addColorStop(1, 'rgba(255, 250, 232, 0.05)');
       ctx.strokeStyle = grad;
       ctx.lineWidth = 2.4;
