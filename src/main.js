@@ -47,6 +47,7 @@ class ApexEightBallApp {
     this.aiTier = getAiTierById('rookie');
     this.roomInfo = null; // { code, playerIndex, version, pollTimer }
     this.chipDeltaTimer = null;
+    this.activeShotIsBreak = false;
     this.isSimulating = false;
     this.isAnimatingStrike = false;
     this.isAiThinking = false;
@@ -450,6 +451,7 @@ class ApexEightBallApp {
       if (!strikeInfo) return;
 
       soundEngine.playCueStrike(power);
+      this.activeShotIsBreak = Boolean(this.gameState.isBreakShot);
       this.isSimulating = true;
       this.gameState.ballInHand = false;
       this.gameState.kitchenOnly = false;
@@ -521,6 +523,7 @@ class ApexEightBallApp {
 
   onShotSettled() {
     this.isSimulating = false;
+    this.activeShotIsBreak = false;
     const summary = this.currentShotSummary || { pocketed: [], railAfterContactIds: [], allRailBallIds: [] };
     this.currentShotSummary = null;
 
@@ -529,6 +532,7 @@ class ApexEightBallApp {
     const scratched = cueBall && cueBall.state !== 'active';
 
     if (this.mode === 'practice') {
+      this.gameState.isBreakShot = false;
       if (scratched) {
         const spot = findOpenSpot(this.balls, HEAD_SPOT.x, HEAD_SPOT.y, false);
         cueBall.x = spot.x;
@@ -539,6 +543,7 @@ class ApexEightBallApp {
       const remainingObj = this.balls.filter((b) => b.id > 0 && b.state === 'active').length;
       if (remainingObj === 0) {
         this.balls = createRack();
+        this.gameState.isBreakShot = true;
         this.gameState.lastMessage = 'Table cleared — re-racked!';
         this.flashStatus(false);
         this.updateHud();
@@ -877,7 +882,7 @@ class ApexEightBallApp {
       this.accumulator += rawDt;
       let steps = 0;
       while (this.accumulator >= FIXED_DT && steps < 12) {
-        const events = stepPhysics(this.balls, FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY);
+        const events = stepPhysics(this.balls, FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY, { isBreak: this.activeShotIsBreak });
         if (events.length) this.processPhysicsEvents(events);
         this.accumulator -= FIXED_DT;
         steps++;

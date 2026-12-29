@@ -24,8 +24,8 @@ export const HEAD_STRING_X = -HX * 0.5;          // Kitchen: x <= -0.56
 export const FIXED_DT = 1 / 240;
 
 // Pocket opening & throat constants
-export const CORNER_GAP = 0.086; // Distance from corner along straight rail to jaw nose
-export const SIDE_HALF = 0.064;  // Half-width of side pocket mouth
+export const CORNER_GAP = 0.075; // Distance from corner along straight rail to jaw nose
+export const SIDE_HALF = 0.056;  // Half-width of side pocket mouth
 
 function makeSegment(ax, ay, bx, by, refInsideX, refInsideY, isJaw = false, isBackstop = false) {
   const dx = bx - ax;
@@ -122,8 +122,8 @@ export function buildTableGeometry() {
     const b2y = c.sy * (HY - CORNER_GAP + cOut);
 
     // Reference point inside pocket throat mouth axis so jaw normals point into the mouth
-    const pCenterX = c.sx * (HX + 0.022);
-    const pCenterY = c.sy * (HY + 0.022);
+    const pCenterX = c.sx * (HX + 0.020);
+    const pCenterY = c.sy * (HY + 0.020);
 
     segments.push(makeSegment(a1x, a1y, b1x, b1y, pCenterX, pCenterY, true, false));
     segments.push(makeSegment(a2x, a2y, b2x, b2y, pCenterX, pCenterY, true, false));
@@ -142,10 +142,10 @@ export function buildTableGeometry() {
       type: 'corner',
       x: pCenterX,
       y: pCenterY,
-      dropRadius: 0.064,
-      visualRadius: 0.061,
-      mouthX: c.sx * (HX - 0.026),
-      mouthY: c.sy * (HY - 0.026)
+      dropRadius: 0.055,
+      visualRadius: 0.052,
+      mouthX: c.sx * (HX - 0.022),
+      mouthY: c.sy * (HY - 0.022)
     });
   }
 
@@ -163,7 +163,7 @@ export function buildTableGeometry() {
     const rbx = rx + sIn;
     const ty = s.sy * (HY + sOut);
     const pCenterX = 0;
-    const pCenterY = s.sy * (HY + 0.038);
+    const pCenterY = s.sy * (HY + 0.035);
 
     segments.push(makeSegment(lx, by, lbx, ty, pCenterX, pCenterY, true, false));
     segments.push(makeSegment(rx, by, rbx, ty, pCenterX, pCenterY, true, false));
@@ -178,10 +178,10 @@ export function buildTableGeometry() {
       type: 'side',
       x: pCenterX,
       y: pCenterY,
-      dropRadius: 0.062,
-      visualRadius: 0.057,
+      dropRadius: 0.053,
+      visualRadius: 0.049,
       mouthX: 0,
-      mouthY: s.sy * (HY - 0.015)
+      mouthY: s.sy * (HY - 0.013)
     });
   }
 

@@ -456,43 +456,43 @@ export class TableRenderer {
       [
         [-HX + CORNER_GAP, HY],
         [-SIDE_HALF, HY],
-        [-SIDE_HALF - 0.017, HY + railDepth],
-        [-HX + CORNER_GAP - 0.042, HY + railDepth]
+        [-SIDE_HALF - 0.013, HY + railDepth],
+        [-HX + CORNER_GAP - 0.036, HY + railDepth]
       ],
       // Top-right straight cushion
       [
         [SIDE_HALF, HY],
         [HX - CORNER_GAP, HY],
-        [HX - CORNER_GAP + 0.042, HY + railDepth],
-        [SIDE_HALF + 0.017, HY + railDepth]
+        [HX - CORNER_GAP + 0.036, HY + railDepth],
+        [SIDE_HALF + 0.013, HY + railDepth]
       ],
       // Bottom-left straight cushion
       [
         [-HX + CORNER_GAP, -HY],
         [-SIDE_HALF, -HY],
-        [-SIDE_HALF - 0.017, -HY - railDepth],
-        [-HX + CORNER_GAP - 0.042, -HY - railDepth]
+        [-SIDE_HALF - 0.013, -HY - railDepth],
+        [-HX + CORNER_GAP - 0.036, -HY - railDepth]
       ],
       // Bottom-right straight cushion
       [
         [SIDE_HALF, -HY],
         [HX - CORNER_GAP, -HY],
-        [HX - CORNER_GAP + 0.042, -HY - railDepth],
-        [SIDE_HALF + 0.017, -HY - railDepth]
+        [HX - CORNER_GAP + 0.036, -HY - railDepth],
+        [SIDE_HALF + 0.013, -HY - railDepth]
       ],
       // Left cushion
       [
         [-HX, -HY + CORNER_GAP],
         [-HX, HY - CORNER_GAP],
-        [-HX - railDepth, HY - CORNER_GAP + 0.042],
-        [-HX - railDepth, -HY + CORNER_GAP - 0.042]
+        [-HX - railDepth, HY - CORNER_GAP + 0.036],
+        [-HX - railDepth, -HY + CORNER_GAP - 0.036]
       ],
       // Right cushion
       [
         [HX, -HY + CORNER_GAP],
         [HX, HY - CORNER_GAP],
-        [HX + railDepth, HY - CORNER_GAP + 0.042],
-        [HX + railDepth, -HY + CORNER_GAP - 0.042]
+        [HX + railDepth, HY - CORNER_GAP + 0.036],
+        [HX + railDepth, -HY + CORNER_GAP - 0.036]
       ]
     ];
 

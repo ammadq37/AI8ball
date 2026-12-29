@@ -411,12 +411,14 @@ function resolveBallBallCollision(a, b, events) {
  * 3D cushion impact at realistic nose height (~1.4R => zc = +0.4R, Rh = 0.9165R).
  * Models running English, check English, speed-dependent restitution, and roll torque.
  */
-function resolveCushionImpact(ball, nx, ny, isJaw, events) {
+function resolveCushionImpact(ball, nx, ny, isJaw, events, isBreak = false) {
   const vn = ball.vx * nx + ball.vy * ny;
   if (vn >= 0) return 0;
 
   const speedN = -vn;
-  const eC = Math.max(0.46, (isJaw ? 0.54 : 0.62) - 0.028 * speedN);
+  const eC = isBreak
+    ? Math.max(0.54, (isJaw ? 0.60 : 0.70) - 0.022 * speedN)
+    : Math.max(0.46, (isJaw ? 0.54 : 0.62) - 0.028 * speedN);
   const tx = -ny;
   const ty = nx;
 
@@ -437,7 +439,7 @@ function resolveCushionImpact(ball, nx, ny, isJaw, events) {
 
   // Cushion rubber compression hysteresis damping along tangent
   const vnAfter = ball.vx * nx + ball.vy * ny;
-  const vtAfter = (ball.vx * tx + ball.vy * ty) * 0.88;
+  const vtAfter = (ball.vx * tx + ball.vy * ty) * (isBreak ? 0.93 : 0.88);
   ball.vx = vnAfter * nx + vtAfter * tx;
   ball.vy = vnAfter * ny + vtAfter * ty;
 
@@ -448,9 +450,10 @@ function resolveCushionImpact(ball, nx, ny, isJaw, events) {
   ball.wz += (-Rh * Jts) * INV_I;
 
   // Cushion-pinch spin damping
-  ball.wx *= 0.92;
-  ball.wy *= 0.92;
-  ball.wz *= 0.90;
+  const spinDampXY = isBreak ? 0.95 : 0.92;
+  ball.wx *= spinDampXY;
+  ball.wy *= spinDampXY;
+  ball.wz *= isBreak ? 0.93 : 0.90;
 
   if (events) {
     events.push({
@@ -563,15 +566,172 @@ function enforceMicroSeparationAndBounds(balls, geometry) {
 }
 
 /**
+ * Resolves multi-ball touching rack clusters simultaneously via damped Jacobi iterations
+ * only during break shots, restoring realistic phenolic cluster KE around the center-of-mass
+ * velocity so exact linear momentum is conserved without artificial numerical damping.
+ */
+function resolveSimultaneousBreakCluster(balls, seedA, seedB, events) {
+  const touchDist = D + 0.0012;
+  const touchDistSq = touchDist * touchDist;
+  const n = balls.length;
+  const idxA = balls.indexOf(seedA);
+  const idxB = balls.indexOf(seedB);
+  if (idxA < 0 || idxB < 0) return false;
+
+  const inCluster = new Uint8Array(n);
+  const queue = [];
+  inCluster[idxA] = 1;
+  queue.push(idxA);
+  inCluster[idxB] = 1;
+  queue.push(idxB);
+
+  while (queue.length > 0) {
+    const u = queue.pop();
+    const a = balls[u];
+    for (let v = 0; v < n; v++) {
+      if (inCluster[v] || balls[v].state !== 'active') continue;
+      const dx = balls[v].x - a.x;
+      const dy = balls[v].y - a.y;
+      if (dx * dx + dy * dy <= touchDistSq) {
+        inCluster[v] = 1;
+        queue.push(v);
+      }
+    }
+  }
+
+  let clusterCount = 0;
+  let keBefore = 0;
+  for (let i = 0; i < n; i++) {
+    if (inCluster[i]) {
+      clusterCount++;
+      keBefore += balls[i].vx * balls[i].vx + balls[i].vy * balls[i].vy;
+    }
+  }
+  if (clusterCount < 3 || keBefore < 1.5) return false;
+
+  // Emit primary seedA/seedB contact first so firstContactId always records the struck apex ball
+  if (events) {
+    const dxS = seedB.x - seedA.x;
+    const dyS = seedB.y - seedA.y;
+    const dS = Math.hypot(dxS, dyS) || D;
+    const vnS = Math.max(0, ((seedA.vx - seedB.vx) * dxS + (seedA.vy - seedB.vy) * dyS) / dS);
+    if (vnS > 0.005) {
+      events.push({
+        type: 'ball',
+        aId: seedA.id,
+        bId: seedB.id,
+        speed: vnS,
+        x: (seedA.x + seedB.x) * 0.5,
+        y: (seedA.y + seedB.y) * 0.5
+      });
+    }
+  }
+
+  const e = 0.94;
+  for (let iter = 0; iter < 14; iter++) {
+    const dvx = new Float64Array(n);
+    const dvy = new Float64Array(n);
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      if (!inCluster[i]) continue;
+      const a = balls[i];
+      for (let j = i + 1; j < n; j++) {
+        if (!inCluster[j]) continue;
+        const b = balls[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq > touchDistSq || dSq < 1e-12) continue;
+        const d = Math.sqrt(dSq);
+        const nx = dx / d;
+        const ny = dy / d;
+        const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+        if (vn <= 0.005) continue;
+        any = true;
+        const imp = 0.6 * 0.5 * (1 + e) * vn;
+        dvx[i] -= imp * nx;
+        dvy[i] -= imp * ny;
+        dvx[j] += imp * nx;
+        dvy[j] += imp * ny;
+        if (iter === 0 && events) {
+          const isSeedPair = (i === idxA && j === idxB) || (i === idxB && j === idxA);
+          if (!isSeedPair) {
+            events.push({
+              type: 'ball',
+              aId: a.id,
+              bId: b.id,
+              speed: vn,
+              x: (a.x + b.x) * 0.5,
+              y: (a.y + b.y) * 0.5
+            });
+          }
+        }
+      }
+    }
+    if (!any) break;
+    for (let i = 0; i < n; i++) {
+      if (inCluster[i]) {
+        balls[i].vx += dvx[i];
+        balls[i].vy += dvy[i];
+      }
+    }
+  }
+
+  let vcmX = 0;
+  let vcmY = 0;
+  for (let i = 0; i < n; i++) {
+    if (inCluster[i]) {
+      vcmX += balls[i].vx;
+      vcmY += balls[i].vy;
+    }
+  }
+  vcmX /= clusterCount;
+  vcmY /= clusterCount;
+
+  let keAfter = 0;
+  let keRelAfter = 0;
+  for (let i = 0; i < n; i++) {
+    if (inCluster[i]) {
+      keAfter += balls[i].vx * balls[i].vx + balls[i].vy * balls[i].vy;
+      const rvx = balls[i].vx - vcmX;
+      const rvy = balls[i].vy - vcmY;
+      keRelAfter += rvx * rvx + rvy * rvy;
+    }
+  }
+  const keCm = clusterCount * (vcmX * vcmX + vcmY * vcmY);
+  const targetKe = keBefore * 0.76;
+  if (keAfter < targetKe && keRelAfter > 1e-6 && targetKe > keCm) {
+    const scale = Math.min(2.2, Math.sqrt((targetKe - keCm) / keRelAfter));
+    for (let i = 0; i < n; i++) {
+      if (inCluster[i]) {
+        balls[i].vx = vcmX + (balls[i].vx - vcmX) * scale;
+        balls[i].vy = vcmY + (balls[i].vy - vcmY) * scale;
+      }
+    }
+  }
+  return true;
+}
+
+/**
  * Steps the entire physics simulation by one fixed tick (default 1/240 s)
  * using continuous Time-Of-Impact event scheduling.
  */
-export function stepPhysics(balls, dt = FIXED_DT, cloth = DEFAULT_CLOTH, geometry = DEFAULT_TABLE_GEOMETRY) {
+export function stepPhysics(balls, dt = FIXED_DT, cloth = DEFAULT_CLOTH, geometry = DEFAULT_TABLE_GEOMETRY, options = {}) {
+  const isBreak = Boolean(options && options.isBreak);
+  const activeCloth = isBreak
+    ? {
+        muRoll: (cloth.muRoll ?? DEFAULT_CLOTH.muRoll) * 0.68,
+        muSlide: (cloth.muSlide ?? DEFAULT_CLOTH.muSlide) * 0.80,
+        spinDecay: (cloth.spinDecay ?? DEFAULT_CLOTH.spinDecay) * 0.85
+      }
+    : cloth;
+  const maxEvents = isBreak ? 48 : MAX_SUB_EVENTS;
+
   const events = [];
   let remaining = dt;
   let subCount = 0;
 
-  while (remaining > TOI_EPS && subCount < MAX_SUB_EVENTS) {
+  while (remaining > TOI_EPS && subCount < maxEvents) {
     subCount++;
     let tMin = remaining;
     let earliest = null;
@@ -618,7 +778,7 @@ export function stepPhysics(balls, dt = FIXED_DT, cloth = DEFAULT_CLOTH, geometr
     const advanceDt = Math.max(0, tMin);
     if (advanceDt > 0) {
       for (const ball of balls) {
-        integrateBall(ball, advanceDt, cloth);
+        integrateBall(ball, advanceDt, activeCloth);
       }
       remaining -= advanceDt;
     }
@@ -628,7 +788,9 @@ export function stepPhysics(balls, dt = FIXED_DT, cloth = DEFAULT_CLOTH, geometr
     }
 
     if (earliest.kind === 'bb') {
-      resolveBallBallCollision(earliest.a, earliest.b, events);
+      if (!isBreak || !resolveSimultaneousBreakCluster(balls, earliest.a, earliest.b, events)) {
+        resolveBallBallCollision(earliest.a, earliest.b, events);
+      }
     } else if (earliest.kind === 'seg') {
       const { ball, seg } = earliest;
       const dist = (ball.x - seg.ax) * seg.nx + (ball.y - seg.ay) * seg.ny;
@@ -637,7 +799,7 @@ export function stepPhysics(balls, dt = FIXED_DT, cloth = DEFAULT_CLOTH, geometr
         ball.x += seg.nx * push;
         ball.y += seg.ny * push;
       }
-      resolveCushionImpact(ball, seg.nx, seg.ny, seg.isJaw, events);
+      resolveCushionImpact(ball, seg.nx, seg.ny, seg.isJaw, events, isBreak);
     } else if (earliest.kind === 'knuckle') {
       const { ball, knuckle } = earliest;
       let nx = ball.x - knuckle.x;
@@ -651,7 +813,7 @@ export function stepPhysics(balls, dt = FIXED_DT, cloth = DEFAULT_CLOTH, geometr
           ball.x += nx * push;
           ball.y += ny * push;
         }
-        resolveCushionImpact(ball, nx, ny, true, events);
+        resolveCushionImpact(ball, nx, ny, true, events, isBreak);
       }
     }
 
@@ -661,7 +823,7 @@ export function stepPhysics(balls, dt = FIXED_DT, cloth = DEFAULT_CLOTH, geometr
   // If sub-event cap was reached, finish integrating the remaining slice smoothly
   if (remaining > TOI_EPS) {
     for (const ball of balls) {
-      integrateBall(ball, remaining, cloth);
+      integrateBall(ball, remaining, activeCloth);
     }
   }
 

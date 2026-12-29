@@ -334,3 +334,77 @@ test('WPA 8-ball rules: break, open table, group assignment, scratch, no-rail fo
   }, balls);
   assert.equal(wrongPocketRes.winner, 1);
 });
+
+test('tightened corner and side pockets accept clean shots and clear rail-hugging rolls', () => {
+  const cloth = getClothById('tournament-emerald');
+  const radius = BALL_DIAMETER * 0.5;
+
+  // 1) Clean shot into Top-Right corner pocket (id 2)
+  const cornerPocket = DEFAULT_TABLE_GEOMETRY.pockets.find((p) => p.id === 2);
+  const cBall = createBall(1, HX - 0.35, HY - 0.35);
+  const cAngle = Math.atan2(cornerPocket.y - cBall.y, cornerPocket.x - cBall.x);
+  cBall.vx = Math.cos(cAngle) * 1.8;
+  cBall.vy = Math.sin(cAngle) * 1.8;
+  cBall.wx = -cBall.vy / radius;
+  cBall.wy = cBall.vx / radius;
+  runUntilStopped([cBall], cloth, 600);
+  assert.notEqual(cBall.state, 'active', 'Clean corner shot should drop into tightened corner pocket');
+  assert.equal(cBall.pocketId, 2);
+
+  // 2) Clean shot into Top-Side pocket (id 1)
+  const sidePocket = DEFAULT_TABLE_GEOMETRY.pockets.find((p) => p.id === 1);
+  const sBall = createBall(2, 0, HY - 0.35);
+  sBall.vx = 0;
+  sBall.vy = 1.6;
+  sBall.wx = -1.6 / radius;
+  runUntilStopped([sBall], cloth, 600);
+  assert.notEqual(sBall.state, 'active', 'Clean side shot should drop into tightened side pocket');
+  assert.equal(sBall.pocketId, sidePocket.id);
+
+  // 3) Ball rolling straight parallel along the top rail should clear the side pocket mouth
+  const railBall = createBall(3, -0.35, HY - radius - 0.002);
+  railBall.vx = 1.8;
+  railBall.wy = 1.8 / radius;
+  for (let i = 0; i < 160; i++) {
+    stepPhysics([railBall], FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY);
+  }
+  assert.equal(railBall.state, 'active', 'Ball rolling parallel along top rail should glide past side pocket');
+  assert.ok(railBall.x > 0.25, `Expected rail ball to clear past side pocket x>0.25, got ${railBall.x.toFixed(3)}`);
+});
+
+test('break-only lower resistance produces a legal >=4-rail break without altering post-break physics', () => {
+  const cloth = getClothById('tournament-emerald');
+  const balls = createRack();
+  strikeCueBall(balls, 0, 0.85, 0, 0.05, { power: 68, spin: 65, control: 70 });
+
+  const railObjIds = new Set();
+  for (let i = 0; i < 4800; i++) {
+    const evs = stepPhysics(balls, FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY, { isBreak: true });
+    for (const e of evs) {
+      if (e.type === 'cushion' && e.ballId > 0) railObjIds.add(e.ballId);
+    }
+    if (i > 10 && !areBallsMoving(balls)) break;
+  }
+
+  for (const b of balls) {
+    assert.ok(Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.vx) && Number.isFinite(b.vy), `Ball ${b.id} became NaN`);
+    assert.ok(b.x >= -HX - 0.15 && b.x <= HX + 0.15, `Ball ${b.id} escaped X: ${b.x}`);
+    assert.ok(b.y >= -HY - 0.15 && b.y <= HY + 0.15, `Ball ${b.id} escaped Y: ${b.y}`);
+  }
+  assert.ok(railObjIds.size >= 4, `Expected legal break (>=4 object balls hitting rails), got ${railObjIds.size}`);
+
+  // Confirm post-break shot (isBreak: false) retains high cushion damping and cloth friction unchanged
+  const headOn = createBall(0, HX - 0.12, 0);
+  headOn.vx = 2.5;
+  headOn.wy = 2.5 / 0.028575;
+  let ratioHead = 0;
+  for (let i = 0; i < 60; i++) {
+    const prev = Math.hypot(headOn.vx, headOn.vy);
+    const evs = stepPhysics([headOn], FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY, { isBreak: false });
+    if (evs.some((e) => e.type === 'cushion')) {
+      ratioHead = Math.hypot(headOn.vx, headOn.vy) / prev;
+      break;
+    }
+  }
+  assert.ok(ratioHead >= 0.46 && ratioHead <= 0.64, `Expected normal post-break rail ratio in [0.46, 0.64], got ${ratioHead.toFixed(3)}`);
+});

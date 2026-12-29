@@ -50,7 +50,7 @@ export function needsCalledPocket(gameState, balls) {
  * for lively, realistic break scatter.
  */
 export function createRack() {
-  const gap = BALL_DIAMETER + 0.00018;
+  const gap = BALL_DIAMETER + 0.00032;
   const rowDx = gap * Math.cos(Math.PI / 6);
 
   // Order slots row by row (15 balls total).
@@ -88,7 +88,9 @@ export function createRack() {
     const x = FOOT_SPOT.x + row * rowDx;
     for (let col = 0; col < count; col++) {
       const y = (col - (count - 1) * 0.5) * gap;
-      balls.push(createBall(slots[sIdx++], x, y));
+      const jitterX = (Math.random() - 0.5) * 0.0002;
+      const jitterY = (Math.random() - 0.5) * 0.0002;
+      balls.push(createBall(slots[sIdx++], x + jitterX, y + jitterY));
     }
   }
   return balls;
