@@ -23,7 +23,7 @@ const MAX_SUB_EVENTS = 24;
 const TOI_EPS = 1e-7;
 const POCKET_ANIM_DURATION = 0.26;
 const DEFAULT_CLOTH = { muRoll: 0.032, muSlide: 0.27, spinDecay: 18.5 };
-const DEFAULT_CUE_STATS = { power: 75, spin: 75, aim: 75, control: 75 };
+const DEFAULT_CUE_STATS = { power: 32, spin: 65, aim: 22, control: 70 };
 
 export function createBall(id, x, y) {
   return {
@@ -50,13 +50,24 @@ export function cloneBalls(balls) {
 }
 
 export function getMaxSpeedForCue(cueStats = DEFAULT_CUE_STATS) {
-  const p = Math.max(60, Math.min(100, cueStats.power ?? 75));
-  return 7.6 + ((p - 60) / 38) * 2.0; // 7.6 .. 9.6 m/s
+  const p = Math.max(20, Math.min(100, cueStats.power ?? DEFAULT_CUE_STATS.power));
+  return 4.8 + ((p - 20) / 80) * 3.8; // 4.80 .. 8.60 m/s (Maple House 5.37 m/s -> Gilded Sovereign 8.41 m/s)
 }
 
 export function getMaxSpinRadius(cueStats = DEFAULT_CUE_STATS) {
   const s = Math.max(60, Math.min(100, cueStats.spin ?? 75));
   return Math.min(0.62, 0.48 + ((s - 60) / 38) * 0.14);
+}
+
+export function getAimMetricsForCue(cueStats = DEFAULT_CUE_STATS) {
+  const aim = Math.max(20, Math.min(100, cueStats.aim ?? DEFAULT_CUE_STATS.aim));
+  const aimNorm = (aim - 20) / 80; // 0 .. 1
+  return {
+    aimNorm,
+    maxAimRange: 0.36 + aimNorm * 2.24,   // 0.36m .. 2.60m (Maple House 0.42m -> Gilded Sovereign 2.54m)
+    objectLineLen: 0.08 + aimNorm * 0.72, // 0.08m .. 0.80m (Maple House 0.10m -> Gilded Sovereign 0.78m)
+    cueLineLen: 0.05 + aimNorm * 0.43     // 0.05m .. 0.48m (Maple House 0.06m -> Gilded Sovereign 0.47m)
+  };
 }
 
 /**
@@ -922,16 +933,25 @@ export function computeAimPreview(
   const gx = cue.x + dx * bestDist;
   const gy = cue.y + dy * bestDist;
 
-  // Cue aim stat scales secondary sightline length realistically (House short, Sovereign long)
-  const aimNorm = Math.max(0, Math.min(1, ((cueStats.aim ?? 75) - 60) / 38));
-  const objectLineLen = 0.28 + aimNorm * 0.62;
-  const cueLineLen = 0.18 + aimNorm * 0.34;
+  // Cue aim stat scales primary sightline reach and secondary guide lengths (House short, Sovereign long)
+  const { maxAimRange, objectLineLen, cueLineLen } = getAimMetricsForCue(cueStats);
+  const hitWithinRange = Boolean(hit) && bestDist <= maxAimRange;
+  const visibleDist = Math.min(bestDist, maxAimRange);
+  const visibleEndX = cue.x + dx * visibleDist;
+  const visibleEndY = cue.y + dy * visibleDist;
 
   const result = {
     startX: cue.x,
     startY: cue.y,
     ghostX: gx,
     ghostY: gy,
+    visibleEndX,
+    visibleEndY,
+    visibleDist,
+    maxAimRange,
+    hitWithinRange,
+    objectLineLen,
+    cueLineLen,
     aimAngle,
     hitType: hit ? hit.type : 'none',
     targetBallId: hit && hit.type === 'ball' ? hit.ball.id : null,
@@ -940,7 +960,7 @@ export function computeAimPreview(
     predictedPocketId: null
   };
 
-  if (hit && hit.type === 'ball') {
+  if (hitWithinRange && hit && hit.type === 'ball') {
     const tb = hit.ball;
     const nx = (tb.x - gx) / D;
     const ny = (tb.y - gy) / D;
@@ -995,7 +1015,7 @@ export function computeAimPreview(
       pts.push({ x: px, y: py });
     }
     result.cuePath = pts;
-  } else if (hit && hit.type === 'cushion') {
+  } else if (hitWithinRange && hit && hit.type === 'cushion') {
     const seg = hit.seg;
     const dotN = dx * seg.nx + dy * seg.ny;
     let rx = dx - 2 * dotN * seg.nx;
@@ -1012,7 +1032,7 @@ export function computeAimPreview(
       { x: gx, y: gy },
       { x: gx + rx * cueLineLen * 1.15, y: gy + ry * cueLineLen * 1.15 }
     ];
-  } else if (hit && hit.type === 'knuckle') {
+  } else if (hitWithinRange && hit && hit.type === 'knuckle') {
     let nx = gx - hit.knuckle.x;
     let ny = gy - hit.knuckle.y;
     const nl = Math.hypot(nx, ny) || 1;

@@ -293,7 +293,7 @@ export class ModalManager {
           card.appendChild(preview);
           const info = el('div', 'quick-info');
           info.appendChild(el('strong', '', cue.name));
-          info.appendChild(el('span', '', `PWR ${cue.power} · SPN ${cue.spin} · ${owned ? (equipped ? 'Active' : 'Owned') : `${cue.price} ${CURRENCY_NAME}`}`));
+          info.appendChild(el('span', '', `PWR ${cue.power} · AIM ${cue.aim} · ${owned ? (equipped ? 'Active' : 'Owned') : `${cue.price} ${CURRENCY_NAME}`}`));
           card.appendChild(info);
           card.onclick = () => {
             if (owned) {
@@ -582,8 +582,8 @@ export class ModalManager {
     this.open('help', 'Controls & 8-Ball Guide', 'Built for both mouse and touchscreens.');
     const grid = el('div', 'help-grid');
     const items = [
-      ['Aim (Mouse / Touch)', 'Drag anywhere on the felt to rotate your cue sightline. Desktop wheel nudges angle; use the knurled Fine-Aim wheel for 0.08× micro precision.'],
-      ['Power & Strike', 'Pull the cue power bar down (or right on compact mobile portrait) and release to shoot. Slide back under 4% or tap Cancel to abort.'],
+      ['Aim (Mouse / Touch)', 'Drag anywhere on the felt to rotate your cue sightline. Desktop wheel nudges angle; use the knurled Fine-Aim wheel for 0.08× micro precision. Aim sightline range grows as you buy better cues in the Pro Shop.'],
+      ['Power & Strike', 'Pull the cue power bar down (or right on compact mobile portrait) and release to shoot. Slide back under 4% or tap Cancel to abort. Max shot power increases only when purchasing better cues in the Pro Shop.'],
       ['Spin / English', 'Open the cue-ball Spin badge to place the tip contact point for Follow (top), Draw (back), or Left/Right English. Max safe tip offset scales with your cue\'s Spin stat.'],
       ['Ball in Hand & Calling 8', 'On the break or after an opponent foul, drag the glowing cue ball directly. When shooting the 8-ball, tap any pocket ring to call your target pocket.'],
       ['Keyboard Shortcuts', 'Arrow Left/Right aim · Hold Shift for ultra-fine · Hold Space to charge & release to shoot · R resets spin · Esc cancels.'],

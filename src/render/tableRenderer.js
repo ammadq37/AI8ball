@@ -773,20 +773,35 @@ export class TableRenderer {
 
   drawAimOverlay(ctx, preview, isTargetLegal, needsCallPocket) {
     const start = this.worldToScreen(preview.startX, preview.startY);
+    const end = this.worldToScreen(preview.visibleEndX ?? preview.ghostX, preview.visibleEndY ?? preview.ghostY);
+    const hitWithinRange = preview.hitWithinRange !== false;
     const ghost = this.worldToScreen(preview.ghostX, preview.ghostY);
     const r = BALL_RADIUS * this.scale;
 
     ctx.save();
-    // Primary sightline from cue ball to ghost ball
-    const mainColor = isTargetLegal ? 'rgba(252, 246, 228, 0.78)' : 'rgba(229, 98, 86, 0.85)';
-    ctx.strokeStyle = mainColor;
+    // Primary sightline from cue ball toward ghost ball (capped by cue aim range)
     ctx.lineWidth = 1.75;
     ctx.setLineDash([5, 5]);
+    if (hitWithinRange) {
+      ctx.strokeStyle = isTargetLegal ? 'rgba(252, 246, 228, 0.78)' : 'rgba(229, 98, 86, 0.85)';
+    } else {
+      const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
+      const rgb = isTargetLegal ? '252, 246, 228' : '229, 98, 86';
+      grad.addColorStop(0, `rgba(${rgb}, 0.80)`);
+      grad.addColorStop(0.68, `rgba(${rgb}, 0.58)`);
+      grad.addColorStop(1, `rgba(${rgb}, 0)`);
+      ctx.strokeStyle = grad;
+    }
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
-    ctx.lineTo(ghost.x, ghost.y);
+    ctx.lineTo(end.x, end.y);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    if (!hitWithinRange) {
+      ctx.restore();
+      return;
+    }
 
     // Ghost ball impact circle
     ctx.strokeStyle = isTargetLegal ? 'rgba(252, 246, 228, 0.88)' : 'rgba(235, 92, 82, 0.92)';

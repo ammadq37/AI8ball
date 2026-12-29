@@ -1,6 +1,6 @@
 import { BALL_DIAMETER, BALL_RADIUS, DEFAULT_TABLE_GEOMETRY } from '../physics/constants.js';
 import { findOpenSpot } from '../game/rules.js';
-import { getMaxSpinRadius, powerToSpeed } from '../physics/engine.js';
+import { getMaxSpeedForCue, getMaxSpinRadius, powerToSpeed } from '../physics/engine.js';
 
 /**
  * Unified Pointer Events controller supporting both mouse and touch:
@@ -365,6 +365,7 @@ export class GameControls {
   updatePowerUi(p) {
     const pct = Math.round(p * 100);
     const cue = this.cb.getEquippedCue();
+    const maxSpeedMs = getMaxSpeedForCue(cue);
     const speedMs = p >= 0.04 ? powerToSpeed(p, cue) : 0;
 
     if (this.isPowerHorizontal()) {
@@ -378,7 +379,7 @@ export class GameControls {
     }
 
     this.powerPctEl.textContent = `${pct}%`;
-    this.powerSpeedEl.textContent = `${speedMs.toFixed(1)} m/s`;
+    this.powerSpeedEl.textContent = p >= 0.04 ? `${speedMs.toFixed(1)} m/s` : `≤${maxSpeedMs.toFixed(1)} m/s`;
 
     let zone = 'Ready';
     if (p >= 0.04 && p < 0.22) zone = 'Touch';

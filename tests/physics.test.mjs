@@ -4,12 +4,15 @@ import assert from 'node:assert/strict';
 import { BALL_DIAMETER, DEFAULT_TABLE_GEOMETRY, FIXED_DT, HX, HY } from '../src/physics/constants.js';
 import {
   areBallsMoving,
+  computeAimPreview,
   createBall,
+  getAimMetricsForCue,
+  getMaxSpeedForCue,
   integrateBall,
   stepPhysics,
   strikeCueBall
 } from '../src/physics/engine.js';
-import { CLOTHS, getClothById } from '../src/data/catalog.js';
+import { CLOTHS, CUES, getClothById, getCueById } from '../src/data/catalog.js';
 import { createInitialGameState, createRack, evaluateShot } from '../src/game/rules.js';
 
 function runUntilStopped(balls, cloth, maxSteps = 2400) {
@@ -127,14 +130,14 @@ test('spin-induced throw deflects object ball measurably on dead-straight hit', 
   assert.ok(vyLeft < -0.02, `Left English should throw object ball -y, got ${vyLeft.toFixed(4)}`);
 });
 
-test('full-power 9.5 m/s break on 15-ball rack stays finite, in-bounds, and scatters balls', () => {
+test('full-power flagship break (~8.4 m/s) on 15-ball rack stays finite, in-bounds, and scatters balls', () => {
   const cloth = getClothById('tournament-emerald');
   const balls = createRack();
   const initialPos = balls.map((b) => ({ x: b.x, y: b.y }));
 
   strikeCueBall(balls, 0, 1.0, 0, 0.1, { power: 96, spin: 94, control: 95 });
   for (let i = 0; i < 400; i++) {
-    stepPhysics(balls, FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY);
+    stepPhysics(balls, FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY, { isBreak: true });
   }
 
   let movedCount = 0;
@@ -375,7 +378,7 @@ test('tightened corner and side pockets accept clean shots and clear rail-huggin
 test('break-only lower resistance produces a legal >=4-rail break without altering post-break physics', () => {
   const cloth = getClothById('tournament-emerald');
   const balls = createRack();
-  strikeCueBall(balls, 0, 0.85, 0, 0.05, { power: 68, spin: 65, control: 70 });
+  strikeCueBall(balls, 0, 0.90, 0, 0.05, getCueById('maple-house'));
 
   const railObjIds = new Set();
   for (let i = 0; i < 4800; i++) {
@@ -407,4 +410,71 @@ test('break-only lower resistance produces a legal >=4-rail break without alteri
     }
   }
   assert.ok(ratioHead >= 0.46 && ratioHead <= 0.64, `Expected normal post-break rail ratio in [0.46, 0.64], got ${ratioHead.toFixed(3)}`);
+});
+
+test('cue aim reach, guide lengths, and max power start small on Maple House and increase with better cues', () => {
+  const maple = getCueById('maple-house');
+  const rosewood = getCueById('rosewood-classic');
+  const ivory = getCueById('ivory-crown');
+  const sapphire = getCueById('sapphire-tour');
+  const crimson = getCueById('crimson-butterfly');
+  const obsidian = getCueById('obsidian-carbon');
+  const sovereign = getCueById('gilded-sovereign');
+
+  assert.ok(CUES.length === 7);
+
+  // Starter metrics are compact and modest
+  const mapleMetrics = getAimMetricsForCue(maple);
+  const mapleMaxSpeed = getMaxSpeedForCue(maple);
+  assert.ok(mapleMaxSpeed < 5.8, `Expected Maple House max speed < 5.8 m/s, got ${mapleMaxSpeed.toFixed(2)}`);
+  assert.ok(mapleMetrics.maxAimRange < 0.50, `Expected Maple House maxAimRange < 0.50m, got ${mapleMetrics.maxAimRange.toFixed(3)}`);
+  assert.ok(mapleMetrics.objectLineLen < 0.14, `Expected Maple House objectLineLen < 0.14m, got ${mapleMetrics.objectLineLen.toFixed(3)}`);
+  assert.ok(mapleMetrics.cueLineLen < 0.09, `Expected Maple House cueLineLen < 0.09m, got ${mapleMetrics.cueLineLen.toFixed(3)}`);
+
+  // Max speed strictly increases with cue power stat
+  const orderedByPower = [maple, rosewood, ivory, sapphire, obsidian, crimson, sovereign];
+  for (let i = 1; i < orderedByPower.length; i++) {
+    assert.ok(
+      getMaxSpeedForCue(orderedByPower[i]) > getMaxSpeedForCue(orderedByPower[i - 1]),
+      `Expected ${orderedByPower[i].name} max speed > ${orderedByPower[i - 1].name}`
+    );
+  }
+  const sovereignMaxSpeed = getMaxSpeedForCue(sovereign);
+  assert.ok(sovereignMaxSpeed > 8.2 && sovereignMaxSpeed < 8.6, `Expected Gilded Sovereign max speed ~8.4 m/s, got ${sovereignMaxSpeed.toFixed(2)}`);
+
+  // On a fresh rack (cue at -0.56, apex at +0.56), Maple House sightline stops well short while Ivory & Sovereign reach
+  const rack = createRack();
+  const pMapleRack = computeAimPreview(rack, 0, 0, 0, maple, DEFAULT_TABLE_GEOMETRY);
+  const pIvoryRack = computeAimPreview(rack, 0, 0, 0, ivory, DEFAULT_TABLE_GEOMETRY);
+  const pSovRack = computeAimPreview(rack, 0, 0, 0, sovereign, DEFAULT_TABLE_GEOMETRY);
+
+  assert.equal(pMapleRack.hitWithinRange, false, 'Maple House should not reach full rack distance');
+  assert.ok(pMapleRack.visibleDist <= 0.45, `Expected Maple House visibleDist <= 0.45m, got ${pMapleRack.visibleDist.toFixed(3)}`);
+  assert.equal(pMapleRack.objectPath, null);
+  assert.equal(pMapleRack.cuePath, null);
+
+  assert.equal(pIvoryRack.hitWithinRange, true, 'Ivory Crown should reach full rack distance');
+  assert.ok(pIvoryRack.objectPath !== null && pIvoryRack.cuePath !== null);
+  assert.equal(pSovRack.hitWithinRange, true, 'Gilded Sovereign should reach full rack distance');
+  assert.ok(pSovRack.objectLineLen > pIvoryRack.objectLineLen);
+  assert.ok(pSovRack.cueLineLen > pIvoryRack.cueLineLen);
+
+  // On a close angled cut shot (0.25m away, slight cut), guide lengths strictly grow with cue tier
+  const closeBalls = [createBall(0, 0, 0), createBall(1, 0.25, 0.025)];
+  const cMaple = computeAimPreview(closeBalls, 0, 0, 0, maple, DEFAULT_TABLE_GEOMETRY);
+  const cRose = computeAimPreview(closeBalls, 0, 0, 0, rosewood, DEFAULT_TABLE_GEOMETRY);
+  const cIvory = computeAimPreview(closeBalls, 0, 0, 0, ivory, DEFAULT_TABLE_GEOMETRY);
+  const cSov = computeAimPreview(closeBalls, 0, 0, 0, sovereign, DEFAULT_TABLE_GEOMETRY);
+
+  const objLen = (p) => Math.hypot(p.objectPath.x2 - p.objectPath.x1, p.objectPath.y2 - p.objectPath.y1);
+  const cueLen = (p) => {
+    const last = p.cuePath[p.cuePath.length - 1];
+    const first = p.cuePath[0];
+    return Math.hypot(last.x - first.x, last.y - first.y);
+  };
+
+  assert.ok(cMaple.hitWithinRange && cRose.hitWithinRange && cIvory.hitWithinRange && cSov.hitWithinRange);
+  assert.ok(objLen(cMaple) < 0.14);
+  assert.ok(objLen(cMaple) < objLen(cRose) && objLen(cRose) < objLen(cIvory) && objLen(cIvory) < objLen(cSov));
+  assert.ok(cueLen(cMaple) < cueLen(cRose) && cueLen(cRose) < cueLen(cIvory) && cueLen(cIvory) < cueLen(cSov));
 });
