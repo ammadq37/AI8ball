@@ -240,7 +240,7 @@ async function serveStatic(res, url) {
     const noCache = ext === '.html' || ext === '.css' || ext === '.js' || ext === '.mjs';
     res.writeHead(200, {
       'Content-Type': contentType,
-      'Cache-Control': noCache ? 'no-cache' : 'public, max-age=3600'
+      'Cache-Control': noCache ? 'no-store, no-cache, must-revalidate' : 'public, max-age=3600'
     });
     res.end(data);
   } catch {

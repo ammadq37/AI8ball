@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles/main.css?v=2">
+  <link rel="stylesheet" href="styles/main.css?v=5">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -68,6 +68,8 @@
         <button id="practice-bih-btn" class="mini-pill-btn" type="button" hidden>Ball in Hand</button>
         <button id="practice-rack-btn" class="mini-pill-btn" type="button" hidden>Re-Rack</button>
         <button id="room-turn-badge" class="mini-pill-btn" type="button" hidden>Room</button>
+        <span id="chip-delta-pill" class="chip-delta-pill" hidden></span>
+        <button id="rematch-pill-btn" class="mini-pill-btn is-brass" type="button" hidden>Rematch</button>
         <span id="telemetry-pill" class="telemetry-pill">Ready</span>
       </div>
     </div>
@@ -104,16 +106,6 @@
           <canvas id="spin-target-canvas" class="spin-target-canvas" width="152" height="152"></canvas>
           <div id="spin-telemetry" class="spin-telemetry">Center · Straight</div>
           <button id="spin-reset-btn" class="btn btn-secondary btn-sm btn-block" type="button">Reset Center</button>
-        </div>
-
-        <!-- Pass-and-Play Turn Handoff / Room Waiting Overlay -->
-        <div id="turn-banner" class="turn-banner" hidden>
-          <div class="turn-banner-card">
-            <span id="turn-banner-eyebrow" class="eyebrow">Next Turn</span>
-            <h2 id="turn-banner-title">Player 2</h2>
-            <p id="turn-banner-sub">Hand the device over to take your shot.</p>
-            <button id="turn-banner-btn" class="btn btn-brass" type="button">Take Shot</button>
-          </div>
         </div>
       </div>
 
@@ -152,9 +144,6 @@
     </footer>
   </div>
 
-  <!-- Toast Notification -->
-  <div id="toast-container" class="toast-container" aria-live="polite"></div>
-
   <!-- Reusable Modal Backdrop -->
   <div id="modal-backdrop" class="modal-backdrop" hidden>
     <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -172,6 +161,24 @@
     </div>
   </div>
 
-  <script type="module" src="src/main.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "./src/data/catalog.js": "./src/data/catalog.js?v=5",
+      "./src/physics/constants.js": "./src/physics/constants.js?v=5",
+      "./src/physics/quat.js": "./src/physics/quat.js?v=5",
+      "./src/physics/engine.js": "./src/physics/engine.js?v=5",
+      "./src/game/rules.js": "./src/game/rules.js?v=5",
+      "./src/game/ai.js": "./src/game/ai.js?v=5",
+      "./src/game/store.js": "./src/game/store.js?v=5",
+      "./src/game/multiplayer.js": "./src/game/multiplayer.js?v=5",
+      "./src/audio/soundEngine.js": "./src/audio/soundEngine.js?v=5",
+      "./src/render/tableRenderer.js": "./src/render/tableRenderer.js?v=5",
+      "./src/ui/controls.js": "./src/ui/controls.js?v=5",
+      "./src/ui/modals.js": "./src/ui/modals.js?v=6"
+    }
+  }
+  </script>
+  <script type="module" src="src/main.js?v=5"></script>
 </body>
 </html>

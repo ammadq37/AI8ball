@@ -46,7 +46,7 @@ class ApexEightBallApp {
     this.mode = 'pass-play'; // 'pass-play' | 'room' | 'ai' | 'practice'
     this.aiTier = getAiTierById('rookie');
     this.roomInfo = null; // { code, playerIndex, version, pollTimer }
-    this.pendingOpponentHandoff = false;
+    this.chipDeltaTimer = null;
     this.isSimulating = false;
     this.isAnimatingStrike = false;
     this.isAiThinking = false;
@@ -110,7 +110,8 @@ class ApexEightBallApp {
         onCallPocket: (pocketId) => {
           this.gameState.calledPocketId = pocketId;
           const pName = DEFAULT_TABLE_GEOMETRY.pockets[pocketId]?.name || 'pocket';
-          this.toast(`Called ${pName} pocket for the 8-ball.`);
+          this.gameState.lastMessage = `Called ${pName} pocket for the 8-ball.`;
+          this.flashStatus(false);
           this.updateHud();
         },
         onHoverPocket: (id) => { this.hoveredPocketId = id; },
@@ -127,13 +128,14 @@ class ApexEightBallApp {
       modalCloseBtn: $('modal-close-btn'),
       onToast: (msg, isError) => this.toast(msg, isError),
       onEquipChanged: (kind, item) => {
-        soundEngine.playChipChime(kind === 'cue');
+        soundEngine.playEquipSound();
         if (kind === 'cue') {
           this.controls.renderSpinWidgets();
           this.controls.updatePowerUi(this.chargePower);
         } else {
           this.renderer.tableCache = null;
         }
+        this.flashEquipped(kind);
         this.updateHud();
         void item;
       }
@@ -162,16 +164,14 @@ class ApexEightBallApp {
       this.updateMuteButton();
     });
     $('btn-play-menu').addEventListener('click', () => this.openPlayMenu());
-    $('turn-banner-btn').addEventListener('click', () => {
-      this.pendingOpponentHandoff = false;
-      $('turn-banner').hidden = true;
-    });
+    $('rematch-pill-btn').addEventListener('click', () => this.startRematch());
 
     $('practice-bih-btn').addEventListener('click', () => {
       if (this.mode !== 'practice' || this.isSimulating) return;
       this.gameState.ballInHand = !this.gameState.ballInHand;
       this.gameState.kitchenOnly = false;
-      this.toast(this.gameState.ballInHand ? 'Ball in hand ON — drag cue ball anywhere.' : 'Ball in hand OFF.');
+      this.gameState.lastMessage = this.gameState.ballInHand ? 'Ball in hand ON — drag cue ball anywhere.' : 'Ball in hand OFF.';
+      this.flashStatus(false);
       this.updateHud();
     });
 
@@ -183,6 +183,29 @@ class ApexEightBallApp {
     $('room-turn-badge').addEventListener('click', () => {
       this.openPlayMenu('rooms');
     });
+  }
+
+  resetMatchIndicators() {
+    $('rematch-pill-btn').hidden = true;
+    $('player-card-0').classList.remove('is-winner');
+    $('player-card-1').classList.remove('is-winner');
+  }
+
+  startRematch() {
+    if (this.mode === 'ai') {
+      if (!store.deductStake(this.aiTier.entryStake)) {
+        this.toast(`Need ${this.aiTier.entryStake} ${CURRENCY_NAME} for rematch.`, true);
+        this.openPlayMenu('ai');
+        return;
+      }
+    }
+    this.balls = createRack();
+    this.gameState = createInitialGameState(this.gameState.playerNames, this.gameState.stake);
+    this.aimAngle = 0;
+    this.controls.resetSpin();
+    this.resetMatchIndicators();
+    this.flashStatus(false);
+    this.updateHud();
   }
 
   openPlayMenu(initialTab = 'pass-play') {
@@ -201,11 +224,10 @@ class ApexEightBallApp {
         this.gameState = createInitialGameState([p1, p2], stake);
         this.aimAngle = 0;
         this.controls.resetSpin();
-        this.pendingOpponentHandoff = false;
-        $('turn-banner').hidden = true;
+        this.resetMatchIndicators();
         this.modals.close();
         this.updateHud();
-        this.toast(`Match started — ${p1} breaks!`);
+        this.flashStatus(false);
       },
       onCreateRoom: async ({ hostName, stake }) => {
         this.leaveRoom();
@@ -214,6 +236,7 @@ class ApexEightBallApp {
         this.gameState = createInitialGameState([hostName, 'Waiting...'], stake);
         this.aimAngle = 0;
         this.controls.resetSpin();
+        this.resetMatchIndicators();
         const snap = serializeSnapshot(this.balls, this.gameState, store.profile.equippedClothId);
         const room = await createRoom({
           hostName,
@@ -225,7 +248,7 @@ class ApexEightBallApp {
         this.roomInfo = { code: room.code, playerIndex: 0, version: room.version, pollTimer: null };
         this.startRoomPolling();
         this.updateHud();
-        this.toast(`Room ${room.code} created!`);
+        this.toast(`Room ${room.code} created — share with your opponent.`);
         return room;
       },
       onJoinRoom: async ({ code, playerName }) => {
@@ -237,6 +260,7 @@ class ApexEightBallApp {
         this.leaveRoom();
         this.mode = 'room';
         this.roomInfo = { code: room.code, playerIndex: 1, version: room.version, pollTimer: null };
+        this.resetMatchIndicators();
         if (room.state) {
           const loaded = deserializeSnapshot(room.state);
           this.balls = loaded.balls;
@@ -249,7 +273,7 @@ class ApexEightBallApp {
         this.modals.close();
         this.startRoomPolling();
         this.updateHud();
-        this.toast(`Joined room ${room.code}!`);
+        this.flashStatus(false);
       },
       onExportTurnCode: () => {
         const snap = serializeSnapshot(this.balls, this.gameState, store.profile.equippedClothId, this.lastShotParams);
@@ -261,9 +285,10 @@ class ApexEightBallApp {
         this.mode = 'pass-play';
         this.balls = loaded.balls;
         this.gameState = loaded.gameState;
+        this.resetMatchIndicators();
         this.modals.close();
         this.updateHud();
-        this.toast('Turn code loaded onto the table!');
+        this.flashStatus(false);
       },
       onStartAi: ({ tierId, stake }) => {
         if (!store.deductStake(stake)) {
@@ -277,11 +302,10 @@ class ApexEightBallApp {
         this.gameState = createInitialGameState([store.profile.playerName || 'Player 1', `${this.aiTier.name} AI`], stake);
         this.aimAngle = 0;
         this.controls.resetSpin();
-        this.pendingOpponentHandoff = false;
-        $('turn-banner').hidden = true;
+        this.resetMatchIndicators();
         this.modals.close();
         this.updateHud();
-        this.toast(`Challenging ${this.aiTier.name} AI — break when ready!`);
+        this.flashStatus(false);
       },
       onStartPractice: () => {
         this.startPractice();
@@ -300,9 +324,9 @@ class ApexEightBallApp {
     this.gameState.lastMessage = 'Free Practice — toggle Ball in Hand anytime or experiment with spin & cloths.';
     this.aimAngle = 0;
     this.controls.resetSpin();
-    this.pendingOpponentHandoff = false;
-    $('turn-banner').hidden = true;
+    this.resetMatchIndicators();
     this.updateHud();
+    this.flashStatus(false);
   }
 
   leaveRoom() {
@@ -346,7 +370,8 @@ class ApexEightBallApp {
 
   replayOpponentTurn(lastShot, finalRoomSnap) {
     this.isReplayingShot = true;
-    this.toast('Replaying opponent shot...');
+    this.gameState.lastMessage = 'Replaying opponent shot...';
+    this.updateHud();
     const preBalls = deserializeSnapshot({ balls: lastShot.preBalls, gameState: this.gameState }).balls;
     this.balls = preBalls;
     this.aimAngle = lastShot.aimAngle;
@@ -378,7 +403,6 @@ class ApexEightBallApp {
   canHumanShoot() {
     if (this.gameState.winner !== null && this.mode !== 'practice') return false;
     if (this.isSimulating || this.isAnimatingStrike || this.isAiThinking || this.isReplayingShot) return false;
-    if (this.pendingOpponentHandoff) return false;
     if (this.modals.activeModal) return false;
     if (this.mode === 'ai' && this.gameState.turnIndex === 1) return false;
     if (this.mode === 'room' && this.roomInfo) {
@@ -515,7 +539,10 @@ class ApexEightBallApp {
       const remainingObj = this.balls.filter((b) => b.id > 0 && b.state === 'active').length;
       if (remainingObj === 0) {
         this.balls = createRack();
-        this.toast('Table cleared — re-racked!');
+        this.gameState.lastMessage = 'Table cleared — re-racked!';
+        this.flashStatus(false);
+        this.updateHud();
+        return;
       }
       this.gameState.lastMessage = summary.pocketed.length > 0
         ? `Pocketed ${summary.pocketed.map((p) => (p.ballId === 0 ? 'Cue' : `#${p.ballId}`)).join(', ')}`
@@ -530,8 +557,10 @@ class ApexEightBallApp {
       const loaded = deserializeSnapshot(summary.replayTargetSnap);
       this.balls = loaded.balls;
       this.gameState = loaded.gameState;
+      this.flashTurnCard(this.gameState.turnIndex);
+      this.flashStatus(false);
+      soundEngine.playTurnChange();
       this.updateHud();
-      this.toast('Your turn!');
       return;
     }
     this.isReplayingShot = false;
@@ -565,13 +594,21 @@ class ApexEightBallApp {
       const bonusTotal = result.skillBonuses.reduce((acc, b) => acc + b.amount, 0);
       if (bonusTotal > 0) {
         store.awardChips(bonusTotal);
-        this.toast(`+${bonusTotal} ${CURRENCY_NAME} · ${result.skillBonuses[0].reason}`);
+        this.showChipDelta(bonusTotal);
         soundEngine.playChipChime(true);
       }
     }
 
     if (result.foul) {
       soundEngine.playFoulTone();
+      this.flashStatus(true);
+    } else if (result.nextTurnIndex !== prevTurn && (result.winner === null || result.winner === undefined)) {
+      soundEngine.playTurnChange();
+      this.flashStatus(false);
+    }
+
+    if (result.nextTurnIndex !== prevTurn) {
+      this.flashTurnCard(result.nextTurnIndex);
     }
 
     // Sync live turn-based room if connected
@@ -601,18 +638,6 @@ class ApexEightBallApp {
     // Trigger AI turn
     if (this.mode === 'ai' && this.gameState.turnIndex === 1) {
       this.scheduleAiTurn();
-      return;
-    }
-
-    // Pass-and-Play clean turn handoff banner when turn switches
-    if (this.mode === 'pass-play' && result.nextTurnIndex !== prevTurn) {
-      this.pendingOpponentHandoff = true;
-      $('turn-banner-eyebrow').textContent = result.foul ? 'Foul · Ball in Hand' : 'Next Turn';
-      $('turn-banner-title').textContent = this.gameState.playerNames[result.nextTurnIndex];
-      $('turn-banner-sub').textContent = result.foul
-        ? `${result.foulReason} Pass to ${this.gameState.playerNames[result.nextTurnIndex]}.`
-        : `Pass control to ${this.gameState.playerNames[result.nextTurnIndex]}.`;
-      $('turn-banner').hidden = false;
     }
   }
 
@@ -626,14 +651,12 @@ class ApexEightBallApp {
       if (didProfileWin) {
         chipsWon = this.gameState.stake * this.aiTier.rewardMultiplier;
         store.awardChips(chipsWon);
-        soundEngine.playChipChime(true);
       }
       store.recordMatchResult(didProfileWin);
     } else if (this.mode === 'pass-play') {
       chipsWon = this.gameState.stake > 0 ? this.gameState.stake * 2 : 0;
       if (chipsWon > 0) {
         store.awardChips(chipsWon);
-        soundEngine.playChipChime(true);
       }
       store.recordMatchResult(winnerIdx === 0);
     } else if (this.mode === 'room' && this.roomInfo) {
@@ -641,36 +664,21 @@ class ApexEightBallApp {
       if (didProfileWin) {
         chipsWon = 60;
         store.awardChips(chipsWon);
-        soundEngine.playChipChime(true);
       }
       store.recordMatchResult(didProfileWin);
     }
 
-    const modeLabel = this.mode === 'ai' ? `vs ${this.aiTier.name} AI` : this.mode === 'room' ? `Room ${this.roomInfo?.code || ''}` : '2P Pass & Play';
-    this.modals.openMatchOver({
-      winnerName,
-      winReason,
-      chipsWon,
-      modeLabel,
-      onRematch: () => {
-        if (this.mode === 'ai') {
-          if (!store.deductStake(this.aiTier.entryStake)) {
-            this.toast(`Need ${this.aiTier.entryStake} ${CURRENCY_NAME} for rematch.`, true);
-            this.openPlayMenu('ai');
-            return;
-          }
-        }
-        this.balls = createRack();
-        this.gameState = createInitialGameState(this.gameState.playerNames, this.gameState.stake);
-        this.aimAngle = 0;
-        this.controls.resetSpin();
-        this.pendingOpponentHandoff = false;
-        $('turn-banner').hidden = true;
-        this.updateHud();
-      },
-      onOpenMenu: () => this.openPlayMenu(),
-      onOpenStore: () => this.modals.openStore('cues')
-    });
+    if (chipsWon > 0) {
+      this.showChipDelta(chipsWon);
+    }
+
+    soundEngine.playWinChord();
+    $('player-card-0').classList.toggle('is-winner', winnerIdx === 0);
+    $('player-card-1').classList.toggle('is-winner', winnerIdx === 1);
+    $('rematch-pill-btn').hidden = false;
+    this.gameState.lastMessage = `${winnerName} Wins! — ${winReason}${chipsWon > 0 ? ` (+${chipsWon} ${CURRENCY_NAME})` : ''}`;
+    this.flashStatus(false);
+    this.updateHud();
   }
 
   scheduleAiTurn() {
@@ -798,17 +806,65 @@ class ApexEightBallApp {
     $('status-message').textContent = msg;
   }
 
+  flashTurnCard(playerIndex) {
+    const card = $(`player-card-${playerIndex}`);
+    if (!card) return;
+    card.classList.remove('is-turn-flash');
+    void card.offsetWidth;
+    card.classList.add('is-turn-flash');
+  }
+
+  flashStatus(isFoul = false) {
+    const strip = document.querySelector('.status-strip');
+    if (!strip) return;
+    strip.classList.remove('is-status-flash', 'is-status-foul', 'is-status-error');
+    void strip.offsetWidth;
+    strip.classList.add(isFoul ? 'is-status-foul' : 'is-status-flash');
+  }
+
+  showChipDelta(amount) {
+    const wallet = $('wallet-btn');
+    if (wallet) {
+      wallet.classList.remove('is-wallet-pulse');
+      void wallet.offsetWidth;
+      wallet.classList.add('is-wallet-pulse');
+    }
+    const pill = $('chip-delta-pill');
+    if (!pill) return;
+    if (this.chipDeltaTimer) {
+      clearTimeout(this.chipDeltaTimer);
+      this.chipDeltaTimer = null;
+    }
+    pill.textContent = `+${amount} ${CURRENCY_NAME}`;
+    pill.hidden = false;
+    this.chipDeltaTimer = setTimeout(() => {
+      pill.hidden = true;
+      this.chipDeltaTimer = null;
+    }, 2400);
+  }
+
+  flashEquipped(kind) {
+    const el = $(kind === 'cue' ? 'equipped-cue-label' : 'equipped-cloth-label');
+    if (!el) return;
+    el.classList.remove('is-equip-flash');
+    void el.offsetWidth;
+    el.classList.add('is-equip-flash');
+  }
+
   toast(message, isError = false) {
-    const container = $('toast-container');
-    const node = document.createElement('div');
-    node.className = `toast${isError ? ' is-error' : ''}`;
-    node.textContent = message;
-    container.appendChild(node);
-    setTimeout(() => {
-      node.style.opacity = '0';
-      node.style.transition = 'opacity 0.25s ease';
-      setTimeout(() => node.remove(), 260);
-    }, 2800);
+    if (isError) {
+      soundEngine.playFoulTone();
+    }
+    if (this.modals.activeModal) {
+      this.modals.showInlineNotice(message, isError);
+      return;
+    }
+    $('status-message').textContent = message;
+    const strip = document.querySelector('.status-strip');
+    if (!strip) return;
+    strip.classList.remove('is-status-flash', 'is-status-foul', 'is-status-error');
+    void strip.offsetWidth;
+    strip.classList.add(isError ? 'is-status-error' : 'is-status-flash');
   }
 
   loop(now) {

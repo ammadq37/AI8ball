@@ -22,7 +22,7 @@ const REST_SPIN_EPS = 0.08;
 const MAX_SUB_EVENTS = 24;
 const TOI_EPS = 1e-7;
 const POCKET_ANIM_DURATION = 0.26;
-const DEFAULT_CLOTH = { muRoll: 0.0115, muSlide: 0.20, spinDecay: 12.0 };
+const DEFAULT_CLOTH = { muRoll: 0.032, muSlide: 0.27, spinDecay: 18.5 };
 const DEFAULT_CUE_STATS = { power: 75, spin: 75, aim: 75, control: 75 };
 
 export function createBall(id, x, y) {
@@ -65,7 +65,7 @@ export function getMaxSpinRadius(cueStats = DEFAULT_CUE_STATS) {
 export function powerToSpeed(powerNormalized, cueStats = DEFAULT_CUE_STATS) {
   const p = Math.max(0, Math.min(1, powerNormalized));
   const vMax = getMaxSpeedForCue(cueStats);
-  return 0.22 + (vMax - 0.22) * Math.pow(p, 1.65);
+  return 0.22 + (vMax - 0.22) * Math.pow(p, 1.80);
 }
 
 /**
@@ -320,7 +320,7 @@ function findBallKnuckleTOI(ball, knuckle, maxDt) {
 }
 
 /**
- * 3D ball-ball impulse with restitution (e=0.94), speed-dependent friction throw,
+ * 3D ball-ball impulse with speed-dependent phenolic restitution, friction throw,
  * horizontal spin transfer (gearing), and vertical spin transfer.
  */
 function resolveBallBallCollision(a, b, events) {
@@ -348,7 +348,7 @@ function resolveBallBallCollision(a, b, events) {
   const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
   if (vn <= 0) return 0;
 
-  const e = 0.94;
+  const e = Math.max(0.86, 0.92 - 0.008 * vn);
   const Jn = 0.5 * (1 + e) * M * vn;
 
   // Normal impulse
@@ -416,7 +416,7 @@ function resolveCushionImpact(ball, nx, ny, isJaw, events) {
   if (vn >= 0) return 0;
 
   const speedN = -vn;
-  const eC = Math.max(0.70, (isJaw ? 0.78 : 0.84) - 0.015 * speedN);
+  const eC = Math.max(0.46, (isJaw ? 0.54 : 0.62) - 0.028 * speedN);
   const tx = -ny;
   const ty = nx;
 
@@ -427,7 +427,7 @@ function resolveCushionImpact(ball, nx, ny, isJaw, events) {
   const vtc = ball.vx * tx + ball.vy * ty - Rh * ball.wz - zc * (ball.wx * nx + ball.wy * ny);
 
   const Jn = (1 + eC) * M * speedN;
-  const muC = 0.20;
+  const muC = 0.26;
   const Jt = Math.min(muC * Jn, ((2 * M) / 7) * Math.abs(vtc));
   const Jts = vtc >= 0 ? -Jt : Jt;
 
@@ -435,11 +435,22 @@ function resolveCushionImpact(ball, nx, ny, isJaw, events) {
   ball.vx += (Jn * nx + Jts * tx) * INV_M;
   ball.vy += (Jn * ny + Jts * ty) * INV_M;
 
+  // Cushion rubber compression hysteresis damping along tangent
+  const vnAfter = ball.vx * nx + ball.vy * ny;
+  const vtAfter = (ball.vx * tx + ball.vy * ty) * 0.88;
+  ball.vx = vnAfter * nx + vtAfter * tx;
+  ball.vy = vnAfter * ny + vtAfter * ty;
+
   // Torque r x J = (-Rh*n + zc*z) x (Jn*n + Jts*t)
   //   = -Rh*Jts*z + zc*Jn*t - zc*Jts*n
   ball.wx += (zc * Jn * tx - zc * Jts * nx) * INV_I;
   ball.wy += (zc * Jn * ty - zc * Jts * ny) * INV_I;
   ball.wz += (-Rh * Jts) * INV_I;
+
+  // Cushion-pinch spin damping
+  ball.wx *= 0.92;
+  ball.wy *= 0.92;
+  ball.wz *= 0.90;
 
   if (events) {
     events.push({

@@ -31,10 +31,10 @@ test('stun shot (zero initial spin) transitions analytically to ~5/7 of initial 
   b.wx = 0;
   b.wy = 0;
 
-  // Slip decays at 3.5 * muSlide * g => tRoll = v0 / (3.5 * 0.20 * 9.81) ≈ 0.3058s
-  const dt = 0.32;
+  // Slip decays at 3.5 * muSlide * g => tRoll = v0 / (3.5 * 0.27 * 9.81) ≈ 0.2265s
+  const dt = 0.24;
   integrateBall(b, dt, cloth);
-  const expectedRolling = (5 / 7) * v0; // minus tiny rolling drag over extra ~0.014s
+  const expectedRolling = (5 / 7) * v0; // minus tiny rolling drag over extra ~0.0135s
   assert.ok(Math.abs(b.vx - expectedRolling) < 0.05, `Expected ~${expectedRolling.toFixed(3)}, got ${b.vx.toFixed(3)}`);
   assert.ok(Math.abs(b.wy - b.vx / 0.028575) < 0.05, 'Should be in pure rolling after transition');
 });
@@ -157,8 +157,8 @@ test('distinct cloth designs produce measurably different roll distances', () =>
 
   const measureRoll = (cloth) => {
     const b = createBall(0, -1.0, 0);
-    b.vx = 0.55;
-    b.wy = 0.55 / 0.028575;
+    b.vx = 0.75;
+    b.wy = 0.75 / 0.028575;
     runUntilStopped([b], cloth, 2400);
     return b.x - -1.0;
   };
@@ -166,6 +166,90 @@ test('distinct cloth designs produce measurably different roll distances', () =>
   const dFast = measureRoll(fastCloth);
   const dPlush = measureRoll(plushCloth);
   assert.ok(dFast > dPlush + 0.2, `Expected fast cloth (${dFast.toFixed(3)}m) > plush cloth (${dPlush.toFixed(3)}m)`);
+});
+
+test('cushion collisions measurably reduce speed and energy (head-on and 45 deg oblique)', () => {
+  const cloth = getClothById('tournament-emerald');
+
+  // 1) Head-on rail hit against right cushion (+HX)
+  const headOn = createBall(0, HX - 0.12, 0);
+  headOn.vx = 2.5;
+  headOn.wy = 2.5 / 0.028575;
+  let preSpeedHead = 0;
+  let postSpeedHead = 0;
+  for (let i = 0; i < 60; i++) {
+    const prev = Math.hypot(headOn.vx, headOn.vy);
+    const evs = stepPhysics([headOn], FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY);
+    if (evs.some((e) => e.type === 'cushion')) {
+      preSpeedHead = prev;
+      postSpeedHead = Math.hypot(headOn.vx, headOn.vy);
+      break;
+    }
+  }
+  assert.ok(preSpeedHead > 0, 'Expected head-on cushion collision');
+  const ratioHead = postSpeedHead / preSpeedHead;
+  assert.ok(
+    ratioHead >= 0.46 && ratioHead <= 0.64,
+    `Expected head-on rail rebound ratio in [0.46, 0.64], got ${ratioHead.toFixed(3)}`
+  );
+
+  // 2) 45 deg oblique hit against top cushion (+HY)
+  const oblique = createBall(0, -0.3, HY - 0.12);
+  const vComp = 2.2 / Math.SQRT2;
+  oblique.vx = vComp;
+  oblique.vy = vComp;
+  oblique.wx = -vComp / 0.028575;
+  oblique.wy = vComp / 0.028575;
+  let preSpeedObl = 0;
+  let postSpeedObl = 0;
+  for (let i = 0; i < 80; i++) {
+    const prev = Math.hypot(oblique.vx, oblique.vy);
+    const evs = stepPhysics([oblique], FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY);
+    if (evs.some((e) => e.type === 'cushion')) {
+      preSpeedObl = prev;
+      postSpeedObl = Math.hypot(oblique.vx, oblique.vy);
+      break;
+    }
+  }
+  assert.ok(preSpeedObl > 0, 'Expected oblique cushion collision');
+  assert.ok(
+    postSpeedObl < preSpeedObl * 0.82,
+    `Expected oblique rail speed loss (<82%), got ${(postSpeedObl / preSpeedObl * 100).toFixed(1)}%`
+  );
+});
+
+test('ball-ball collision dissipates realistic kinetic energy while conserving linear momentum', () => {
+  const cloth = getClothById('tournament-emerald');
+  // Place balls virtually touching so rolling drag between steps is negligible
+  const a = createBall(0, 0, 0);
+  const b = createBall(1, BALL_DIAMETER + 0.002, 0);
+  a.vx = 3.0;
+  b.vx = 0;
+
+  let prevP = a.vx + b.vx;
+  let prevKE = 0.5 * (a.vx * a.vx + a.vy * a.vy + b.vx * b.vx + b.vy * b.vy);
+  let hit = false;
+  let postP = 0;
+  let postKE = 0;
+  for (let i = 0; i < 20; i++) {
+    const pBefore = a.vx + b.vx;
+    const keBefore = 0.5 * (a.vx * a.vx + a.vy * a.vy + b.vx * b.vx + b.vy * b.vy);
+    const evs = stepPhysics([a, b], FIXED_DT, cloth, DEFAULT_TABLE_GEOMETRY);
+    if (evs.some((e) => e.type === 'ball')) {
+      prevP = pBefore;
+      prevKE = keBefore;
+      postP = a.vx + b.vx;
+      postKE = 0.5 * (a.vx * a.vx + a.vy * a.vy + b.vx * b.vx + b.vy * b.vy);
+      hit = true;
+      break;
+    }
+  }
+  assert.ok(hit, 'Expected ball-ball collision');
+  const keRatio = postKE / prevKE;
+  assert.ok(keRatio > 0.80 && keRatio < 0.94, `Expected KE ratio in (0.80, 0.94), got ${keRatio.toFixed(4)}`);
+  // Note: both balls slide under cloth friction during the tick at muSlide=0.27
+  // (up to 2 * muSlide * g * FIXED_DT ≈ 0.0221 m/s drag delta).
+  assert.ok(Math.abs(postP - prevP) < 0.025, `Expected linear momentum conserved across tick, delta=${Math.abs(postP - prevP).toFixed(5)}`);
 });
 
 test('WPA 8-ball rules: break, open table, group assignment, scratch, no-rail foul, early 8 loss, called 8 win', () => {

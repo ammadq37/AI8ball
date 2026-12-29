@@ -32,6 +32,8 @@ export class ModalManager {
     this.onToast = onToast;
     this.onEquipChanged = onEquipChanged;
     this.activeModal = null;
+    this.defaultSubtitle = '';
+    this.noticeTimer = null;
 
     this.closeBtn.addEventListener('click', () => this.close());
     this.backdrop.addEventListener('click', (e) => {
@@ -43,16 +45,46 @@ export class ModalManager {
   }
 
   open(id, title, subtitle = '') {
+    if (this.noticeTimer) {
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = null;
+    }
     this.activeModal = id;
+    this.defaultSubtitle = subtitle;
     this.title.textContent = title;
     this.subtitle.textContent = subtitle;
+    this.subtitle.classList.remove('is-notice', 'is-error');
     this.headerExtra.innerHTML = '';
     this.body.innerHTML = '';
     this.backdrop.hidden = false;
   }
 
+  showInlineNotice(message, isError = false) {
+    if (!this.activeModal || !this.subtitle) return;
+    if (this.noticeTimer) {
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = null;
+    }
+    this.subtitle.textContent = message;
+    this.subtitle.classList.remove('is-notice', 'is-error');
+    void this.subtitle.offsetWidth;
+    this.subtitle.classList.add(isError ? 'is-error' : 'is-notice');
+    this.noticeTimer = setTimeout(() => {
+      if (!this.activeModal) return;
+      this.subtitle.textContent = this.defaultSubtitle;
+      this.subtitle.classList.remove('is-notice', 'is-error');
+      this.noticeTimer = null;
+    }, 2400);
+  }
+
   close() {
+    if (this.noticeTimer) {
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = null;
+    }
     this.activeModal = null;
+    this.defaultSubtitle = '';
+    this.subtitle.classList.remove('is-notice', 'is-error');
     this.backdrop.hidden = true;
     this.body.innerHTML = '';
     this.headerExtra.innerHTML = '';
@@ -82,8 +114,8 @@ export class ModalManager {
         refillBtn.onclick = () => {
           const res = store.claimHouseRefill();
           if (res.ok) {
-            this.onToast(`+${res.amount} ${CURRENCY_NAME} added from the house!`);
             render();
+            this.onToast(`+${res.amount} ${CURRENCY_NAME} added from the house!`);
           }
         };
         topRow.appendChild(refillBtn);
@@ -128,10 +160,11 @@ export class ModalManager {
           action.disabled = equipped;
           action.textContent = equipped ? 'Equipped' : owned ? 'Equip Cue' : `Buy · ${cue.price} ${CURRENCY_NAME}`;
           action.onclick = () => {
+            let notice = '';
             if (owned) {
               store.equipCue(cue.id);
               this.onEquipChanged('cue', cue);
-              this.onToast(`Equipped ${cue.name}`);
+              notice = `Equipped ${cue.name}`;
             } else {
               const res = store.buyCue(cue.id);
               if (!res.ok) {
@@ -139,9 +172,10 @@ export class ModalManager {
                 return;
               }
               this.onEquipChanged('cue', cue);
-              this.onToast(`Unlocked & equipped ${cue.name}!`);
+              notice = `Unlocked & equipped ${cue.name}!`;
             }
             render();
+            this.onToast(notice);
           };
           card.appendChild(action);
           grid.appendChild(card);
@@ -173,7 +207,7 @@ export class ModalManager {
           const stats = el('div', 'stat-list');
           stats.append(
             statBarRow('Roll Speed', cloth.speedRating),
-            statBarRow('Friction', Math.round((cloth.muRoll / 0.015) * 100))
+            statBarRow('Friction', Math.round((cloth.muRoll / 0.042) * 100))
           );
           card.appendChild(stats);
 
@@ -182,10 +216,11 @@ export class ModalManager {
           action.disabled = equipped;
           action.textContent = equipped ? 'Equipped' : owned ? 'Equip Cloth' : `Buy · ${cloth.price} ${CURRENCY_NAME}`;
           action.onclick = () => {
+            let notice = '';
             if (owned) {
               store.equipCloth(cloth.id);
               this.onEquipChanged('cloth', cloth);
-              this.onToast(`Switched cloth to ${cloth.name}`);
+              notice = `Switched cloth to ${cloth.name}`;
             } else {
               const res = store.buyCloth(cloth.id);
               if (!res.ok) {
@@ -193,9 +228,10 @@ export class ModalManager {
                 return;
               }
               this.onEquipChanged('cloth', cloth);
-              this.onToast(`Unlocked & equipped ${cloth.name}!`);
+              notice = `Unlocked & equipped ${cloth.name}!`;
             }
             render();
+            this.onToast(notice);
           };
           card.appendChild(action);
           grid.appendChild(card);
@@ -238,8 +274,8 @@ export class ModalManager {
             if (owned) {
               store.equipCloth(cloth.id);
               this.onEquipChanged('cloth', cloth);
-              this.onToast(`Cloth changed to ${cloth.name}`);
               render();
+              this.onToast(`Cloth changed to ${cloth.name}`);
             } else {
               this.openStore('cloths');
             }
@@ -263,8 +299,8 @@ export class ModalManager {
             if (owned) {
               store.equipCue(cue.id);
               this.onEquipChanged('cue', cue);
-              this.onToast(`Cue changed to ${cue.name}`);
               render();
+              this.onToast(`Cue changed to ${cue.name}`);
             } else {
               this.openStore('cues');
             }
