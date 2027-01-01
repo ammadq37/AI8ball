@@ -582,7 +582,7 @@ export class ModalManager {
     this.open('help', 'Controls & 8-Ball Guide', 'Built for both mouse and touchscreens.');
     const grid = el('div', 'help-grid');
     const items = [
-      ['Aim (Mouse / Touch)', 'Drag anywhere on the felt to rotate your cue sightline. Desktop wheel nudges angle; use the knurled Fine-Aim wheel for 0.08× micro precision. Post-impact directional aim lines grow longer as you buy better cues in the Pro Shop.'],
+      ['Aim (Mouse / Touch)', 'Aim stays fixed when you press — drag anywhere on the canvas (even on the cue stick) to rotate smoothly at a steady speed. Hold Shift while dragging or use the knurled Fine-Aim wheel for ultra-fine precision. Post-impact directional aim lines grow longer as you buy better cues in the Pro Shop.'],
       ['Power & Strike', 'Pull the cue power bar down (or right on compact mobile portrait) and release to shoot. Slide back under 4% or tap Cancel to abort. Max shot power increases only when purchasing better cues in the Pro Shop.'],
       ['Spin / English', 'Open the cue-ball Spin badge to place the tip contact point for Follow (top), Draw (back), or Left/Right English. Max safe tip offset scales with your cue\'s Spin stat.'],
       ['Ball in Hand & Calling 8', 'On the break or after an opponent foul, drag the glowing cue ball directly. When shooting the 8-ball, tap any pocket ring to call your target pocket.'],

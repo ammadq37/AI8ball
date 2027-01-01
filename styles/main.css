@@ -451,6 +451,10 @@ button, input, textarea {
   cursor: crosshair;
 }
 
+#pool-canvas.is-dragging {
+  cursor: grabbing;
+}
+
 /* Power Module */
 .power-module {
   display: flex;

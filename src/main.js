@@ -86,6 +86,7 @@ class ApexEightBallApp {
       spinCloseBtn: $('spin-close-btn'),
       callbacks: {
         canShoot: () => this.canHumanShoot(),
+        getAimAngle: () => this.aimAngle,
         getBalls: () => this.balls,
         getEquippedCue: () => store.getEquippedCue(),
         isBallInHand: () => this.mode === 'practice' ? this.gameState.ballInHand : this.gameState.ballInHand,

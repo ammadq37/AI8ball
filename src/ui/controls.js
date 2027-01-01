@@ -3,8 +3,39 @@ import { findOpenSpot } from '../game/rules.js';
 import { getMaxSpeedForCue, getMaxSpinRadius, powerToSpeed } from '../physics/engine.js';
 
 /**
+ * Computes constant-speed relative aim rotation (radians) from a screen-space drag segment.
+ * Dragging anywhere on the canvas — including directly on the cue stick — rotates the aim
+ * around the cue ball at a steady speed (independent of distance from the cue ball).
+ */
+export function computeRelativeAimDelta(cueScreen, prevScreen, currScreen, currentAngle, radPerPx = 0.0046) {
+  const dx = currScreen.x - prevScreen.x;
+  const dy = currScreen.y - prevScreen.y;
+  if (dx === 0 && dy === 0) return 0;
+
+  const rx = (currScreen.x - dx * 0.5) - cueScreen.x;
+  const ry = (currScreen.y - dy * 0.5) - cueScreen.y;
+  const dist = Math.hypot(rx, ry);
+
+  // Unit tangent for counter-clockwise (+aimAngle) rotation in screen coords (+x right, +y down)
+  let tx;
+  let ty;
+  if (dist >= 22) {
+    tx = ry / dist;
+    ty = -rx / dist;
+  } else {
+    // Near cue-ball center fallback: perpendicular to current aim angle
+    tx = -Math.sin(currentAngle);
+    ty = -Math.cos(currentAngle);
+  }
+
+  const tangentialPx = dx * tx + dy * ty;
+  return tangentialPx * radPerPx;
+}
+
+/**
  * Unified Pointer Events controller supporting both mouse and touch:
- * - Drag on table to aim smoothly (or direct-place cue ball when ball-in-hand)
+ * - Fixed aim that never snaps on press; drag anywhere on canvas to rotate smoothly at constant speed
+ * - Drag cue ball directly when ball-in-hand
  * - Tap/click pockets to call the 8-ball pocket
  * - Dedicated Knurled Fine-Aim wheel for 0.08x precision adjustments
  * - Dedicated Pull-Back Cue Power bar with live % / m/s / zone readout & cancel
@@ -67,7 +98,7 @@ export class GameControls {
     this.spaceCharging = false;
     this.spaceChargeDir = 1;
     this.spaceRaf = null;
-    this.lastPointerPos = null;
+    this.lastPointerScreen = null;
     this.powerPointerId = null;
     this.powerStartY = 0;
     this.powerStartX = 0;
@@ -93,7 +124,7 @@ export class GameControls {
       if (!this.canInteract()) return;
       e.preventDefault();
       const step = e.shiftKey ? 0.0025 : 0.012;
-      this.setAimAngle(this.aimAngle + Math.sign(e.deltaY) * step);
+      this.setAimAngle(this.getCurrentAimAngle() + Math.sign(e.deltaY) * step);
     }, { passive: false });
 
     // 2) Pull-Back Power Bar
@@ -148,7 +179,13 @@ export class GameControls {
       this.cancelPowerDrag();
       this.draggingTable = false;
       this.draggingBallInHand = false;
+      this.lastPointerScreen = null;
+      this.canvas.classList.remove('is-dragging');
     }
+  }
+
+  getCurrentAimAngle() {
+    return typeof this.cb.getAimAngle === 'function' ? this.cb.getAimAngle() : this.aimAngle;
   }
 
   setAimAngle(rad) {
@@ -226,19 +263,17 @@ export class GameControls {
         this.draggingBallInHand = true;
         this.tablePointerId = e.pointerId;
         this.canvas.setPointerCapture(e.pointerId);
+        this.canvas.classList.add('is-dragging');
         return;
       }
     }
 
-    // 3) Smooth table aiming (point directly toward touch/click, or drag relative)
+    // 3) Fixed aim: never snap on press; rotate relatively when dragging anywhere on canvas
     this.draggingTable = true;
     this.tablePointerId = e.pointerId;
-    this.lastPointerPos = world;
+    this.lastPointerScreen = pt;
     this.canvas.setPointerCapture(e.pointerId);
-    if (cueBall && cueBall.state === 'active') {
-      const angle = Math.atan2(world.y - cueBall.y, world.x - cueBall.x);
-      this.setAimAngle(angle);
-    }
+    this.canvas.classList.add('is-dragging');
   }
 
   onTablePointerMove(e) {
@@ -266,8 +301,18 @@ export class GameControls {
     }
 
     if (this.draggingTable) {
-      const targetAngle = Math.atan2(world.y - cueBall.y, world.x - cueBall.x);
-      this.setAimAngle(targetAngle);
+      if (!this.lastPointerScreen) {
+        this.lastPointerScreen = pt;
+        return;
+      }
+      const cueScreen = this.renderer.worldToScreen(cueBall.x, cueBall.y);
+      const curAngle = this.getCurrentAimAngle();
+      const radPerPx = e.shiftKey ? 0.0014 : 0.0046;
+      const delta = computeRelativeAimDelta(cueScreen, this.lastPointerScreen, pt, curAngle, radPerPx);
+      this.lastPointerScreen = pt;
+      if (delta !== 0) {
+        this.setAimAngle(curAngle + delta);
+      }
     }
   }
 
@@ -276,6 +321,8 @@ export class GameControls {
     this.draggingTable = false;
     this.draggingBallInHand = false;
     this.tablePointerId = null;
+    this.lastPointerScreen = null;
+    this.canvas.classList.remove('is-dragging');
     try {
       this.canvas.releasePointerCapture(e.pointerId);
     } catch {
@@ -423,7 +470,7 @@ export class GameControls {
         ? `${this.tickOffset}px 0`
         : `0 ${this.tickOffset}px`;
     }
-    this.setAimAngle(this.aimAngle + delta * 0.0014);
+    this.setAimAngle(this.getCurrentAimAngle() + delta * 0.0014);
   }
 
   onFineUp(e) {
@@ -563,10 +610,10 @@ export class GameControls {
 
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      this.setAimAngle(this.aimAngle + (e.shiftKey ? 0.0028 : 0.014));
+      this.setAimAngle(this.getCurrentAimAngle() + (e.shiftKey ? 0.0028 : 0.014));
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      this.setAimAngle(this.aimAngle - (e.shiftKey ? 0.0028 : 0.014));
+      this.setAimAngle(this.getCurrentAimAngle() - (e.shiftKey ? 0.0028 : 0.014));
     } else if (e.key === 'r' || e.key === 'R') {
       this.resetSpin();
     } else if (e.key === 'Escape') {
