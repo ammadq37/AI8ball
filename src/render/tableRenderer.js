@@ -772,6 +772,8 @@ export class TableRenderer {
   }
 
   drawAimOverlay(ctx, preview, isTargetLegal, needsCallPocket) {
+    if (!preview || preview.hitType !== 'ball') return;
+
     const start = this.worldToScreen(preview.startX, preview.startY);
     const ghost = this.worldToScreen(preview.ghostX, preview.ghostY);
     const r = BALL_RADIUS * this.scale;

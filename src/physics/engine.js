@@ -1005,36 +1005,6 @@ export function computeAimPreview(
       pts.push({ x: px, y: py });
     }
     result.cuePath = pts;
-  } else if (hit && hit.type === 'cushion') {
-    const seg = hit.seg;
-    const dotN = dx * seg.nx + dy * seg.ny;
-    let rx = dx - 2 * dotN * seg.nx;
-    let ry = dy - 2 * dotN * seg.ny;
-    // Slight English preview off cushion
-    const tx = -seg.ny;
-    const ty = seg.nx;
-    rx += tx * spinX * 0.32;
-    ry += ty * spinX * 0.32;
-    const rLen = Math.hypot(rx, ry) || 1;
-    rx /= rLen;
-    ry /= rLen;
-    result.cuePath = [
-      { x: gx, y: gy },
-      { x: gx + rx * cueLineLen * 1.15, y: gy + ry * cueLineLen * 1.15 }
-    ];
-  } else if (hit && hit.type === 'knuckle') {
-    let nx = gx - hit.knuckle.x;
-    let ny = gy - hit.knuckle.y;
-    const nl = Math.hypot(nx, ny) || 1;
-    nx /= nl;
-    ny /= nl;
-    const dotN = dx * nx + dy * ny;
-    const rx = dx - 2 * dotN * nx;
-    const ry = dy - 2 * dotN * ny;
-    result.cuePath = [
-      { x: gx, y: gy },
-      { x: gx + rx * cueLineLen * 0.9, y: gy + ry * cueLineLen * 0.9 }
-    ];
   }
 
   return result;
