@@ -130,15 +130,15 @@ class ApexEightBallApp {
       modalHeaderExtra: $('modal-header-extra'),
       modalCloseBtn: $('modal-close-btn'),
       onToast: (msg, isError) => this.toast(msg, isError),
-      onEquipChanged: (kind, item) => {
-        soundEngine.playEquipSound();
+      onEquipChanged: (kind, item, silent = false) => {
+        if (!silent) soundEngine.playEquipSound();
         if (kind === 'cue') {
           this.controls.renderSpinWidgets();
           this.controls.updatePowerUi(this.chargePower);
         } else {
           this.renderer.tableCache = null;
         }
-        this.flashEquipped(kind);
+        if (!silent) this.flashEquipped(kind);
         this.updateHud();
         void item;
       }
@@ -155,11 +155,23 @@ class ApexEightBallApp {
     requestAnimationFrame((t) => this.loop(t));
   }
 
+  openCheats() {
+    this.modals.openCheats({
+      onChipsAdded: (amt) => {
+        if (amt > 0) {
+          this.showChipDelta(amt);
+          soundEngine.playChipChime(amt >= 1000);
+        }
+      }
+    });
+  }
+
   bindTopBar() {
     $('wallet-btn').addEventListener('click', () => this.modals.openStore('cues'));
     $('btn-store').addEventListener('click', () => this.modals.openStore('cues'));
     $('btn-cloths').addEventListener('click', () => this.modals.openLoadout('cloths'));
     $('btn-cues').addEventListener('click', () => this.modals.openLoadout('cues'));
+    $('btn-cheats')?.addEventListener('click', () => this.openCheats());
     $('btn-help').addEventListener('click', () => this.modals.openHelp());
     $('btn-mute').addEventListener('click', () => {
       store.setMuted(!store.profile.muted);
@@ -168,6 +180,34 @@ class ApexEightBallApp {
     });
     $('btn-play-menu').addEventListener('click', () => this.openPlayMenu());
     $('rematch-pill-btn').addEventListener('click', () => this.startRematch());
+
+    // Hidden easter-egg trigger: triple-click brand title to open Cheat Console
+    let brandClicks = 0;
+    let brandTimer = null;
+    document.querySelector('.brand-title')?.addEventListener('click', () => {
+      brandClicks += 1;
+      if (brandTimer) clearTimeout(brandTimer);
+      if (brandClicks >= 3) {
+        brandClicks = 0;
+        this.openCheats();
+        return;
+      }
+      brandTimer = setTimeout(() => { brandClicks = 0; }, 600);
+    });
+
+    // Global shortcut: backtick (`) or Shift+C toggles Cheat Console
+    window.addEventListener('keydown', (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === '`' || (e.shiftKey && (e.key === 'C' || e.key === 'c') && !e.metaKey && !e.ctrlKey && !e.altKey)) {
+        e.preventDefault();
+        if (this.modals.activeModal === 'cheats') {
+          this.modals.close();
+        } else {
+          this.openCheats();
+        }
+      }
+    });
 
     $('practice-bih-btn').addEventListener('click', () => {
       if (this.mode !== 'practice' || this.isSimulating) return;

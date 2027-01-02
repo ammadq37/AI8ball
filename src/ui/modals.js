@@ -1,4 +1,5 @@
 import { AI_TIERS, CLOTHS, CUES, CURRENCY_NAME, MATCH_STAKES, REFILL_AMOUNT } from '../data/catalog.js';
+import { getAimMetricsForCue, getMaxSpeedForCue } from '../physics/engine.js';
 import { renderClothPreview, renderCuePreview } from '../render/tableRenderer.js';
 import { store } from '../game/store.js';
 
@@ -126,7 +127,9 @@ export class ModalManager {
 
       if (tab === 'cues') {
         const equippedId = store.profile.equippedCueId;
-        for (const cue of CUES) {
+        for (const baseCue of CUES) {
+          const cue = store.getCueWithOverrides(baseCue.id);
+          const isCustom = store.hasCueOverride(cue.id);
           const owned = store.ownsCue(cue.id);
           const equipped = equippedId === cue.id;
           const card = el('article', `catalog-card${equipped ? ' is-equipped' : ''}`);
@@ -135,7 +138,7 @@ export class ModalManager {
           const head = el('div', 'card-head');
           const titleWrap = el('div');
           titleWrap.appendChild(el('h3', 'card-title', cue.name));
-          titleWrap.appendChild(el('span', 'card-tier', cue.tier));
+          titleWrap.appendChild(el('span', 'card-tier', `${cue.tier}${isCustom ? ' · Custom' : ''}`));
           head.appendChild(titleWrap);
           head.appendChild(el('span', 'card-price', owned ? 'Owned' : `${cue.price} ${CURRENCY_NAME}`));
           card.appendChild(head);
@@ -284,7 +287,8 @@ export class ModalManager {
           requestAnimationFrame(() => renderClothPreview(preview, cloth));
         }
       } else {
-        for (const cue of CUES) {
+        for (const baseCue of CUES) {
+          const cue = store.getCueWithOverrides(baseCue.id);
           const owned = store.ownsCue(cue.id);
           const equipped = store.profile.equippedCueId === cue.id;
           const card = el('div', `quick-card${equipped ? ' is-equipped' : ''}${!owned ? ' is-locked' : ''}`);
@@ -292,7 +296,7 @@ export class ModalManager {
           preview.className = 'cue-preview-canvas mini';
           card.appendChild(preview);
           const info = el('div', 'quick-info');
-          info.appendChild(el('strong', '', cue.name));
+          info.appendChild(el('strong', '', `${cue.name}${store.hasCueOverride(cue.id) ? ' *' : ''}`));
           info.appendChild(el('span', '', `PWR ${cue.power} · AIM ${cue.aim} · ${owned ? (equipped ? 'Active' : 'Owned') : `${cue.price} ${CURRENCY_NAME}`}`));
           card.appendChild(info);
           card.onclick = () => {
@@ -578,6 +582,234 @@ export class ModalManager {
     this.body.appendChild(card);
   }
 
+  openCheats({ onChipsAdded } = {}) {
+    let selectedCueId = store.profile.equippedCueId;
+
+    const formatMetrics = (cue) => {
+      const speed = getMaxSpeedForCue(cue).toFixed(1);
+      const lineLen = getAimMetricsForCue(cue).objectLineLen.toFixed(2);
+      return `Max Speed: ${speed} m/s · Directional Line: ${lineLen} m`;
+    };
+
+    const render = (notice = null, isError = false) => {
+      this.open('cheats', 'Cheat Console', `Add ${CURRENCY_NAME}, tune cue stats live, or apply a cheat code.`);
+      const wallet = el('div', 'wallet-chip-pill', `${store.getChips().toLocaleString()} ${CURRENCY_NAME}`);
+      this.headerExtra.appendChild(wallet);
+
+      const grid = el('div', 'cheat-grid');
+
+      // 1) Coins / Chips card
+      const coinsCard = el('div', 'cheat-card');
+      coinsCard.appendChild(el('h3', 'card-title', `${CURRENCY_NAME} Balance`));
+      coinsCard.appendChild(el('p', 'card-desc', `Quickly add ${CURRENCY_NAME} or set any custom balance.`));
+
+      const presetRow = el('div', 'cheat-preset-row');
+      for (const amt of [100, 500, 1000, 5000, 10000]) {
+        const b = el('button', 'btn btn-secondary btn-sm', `+${amt.toLocaleString()}`);
+        b.id = `cheat-add-${amt}`;
+        b.type = 'button';
+        b.onclick = () => {
+          const res = store.cheatAddChips(amt);
+          if (res.ok) {
+            onChipsAdded?.(res.added);
+            render(`Added +${res.added.toLocaleString()} ${CURRENCY_NAME} (Balance: ${res.balance.toLocaleString()}).`);
+          } else {
+            this.onToast(res.error, true);
+          }
+        };
+        presetRow.appendChild(b);
+      }
+      coinsCard.appendChild(presetRow);
+
+      const amountInput = document.createElement('input');
+      amountInput.id = 'cheat-chips-input';
+      amountInput.className = 'text-input';
+      amountInput.type = 'number';
+      amountInput.min = '0';
+      amountInput.max = '99999999';
+      amountInput.step = '100';
+      amountInput.value = '2500';
+      amountInput.placeholder = `Custom ${CURRENCY_NAME}`;
+
+      const chipsRow = el('div', 'cheat-inline-row');
+      const addBtn = el('button', 'btn btn-brass btn-sm', `Add ${CURRENCY_NAME}`);
+      addBtn.id = 'cheat-add-chips-btn';
+      addBtn.type = 'button';
+      addBtn.onclick = () => {
+        const res = store.cheatAddChips(amountInput.value);
+        if (res.ok) {
+          onChipsAdded?.(res.added);
+          render(`Added +${res.added.toLocaleString()} ${CURRENCY_NAME} (Balance: ${res.balance.toLocaleString()}).`);
+        } else {
+          this.onToast(res.error, true);
+        }
+      };
+
+      const setBtn = el('button', 'btn btn-ghost btn-sm', 'Set Balance');
+      setBtn.id = 'cheat-set-chips-btn';
+      setBtn.type = 'button';
+      setBtn.onclick = () => {
+        const res = store.cheatSetChips(amountInput.value);
+        if (res.ok) {
+          render(`Balance set to ${res.balance.toLocaleString()} ${CURRENCY_NAME}.`);
+        } else {
+          this.onToast(res.error, true);
+        }
+      };
+      chipsRow.append(amountInput, addBtn, setBtn);
+      coinsCard.appendChild(chipsRow);
+
+      // 2) Cue Stat Editor card
+      const cueCard = el('div', 'cheat-card');
+      cueCard.appendChild(el('h3', 'card-title', 'Cue Stat Editor'));
+
+      const select = document.createElement('select');
+      select.id = 'cheat-cue-select';
+      select.className = 'cheat-select';
+      for (const baseCue of CUES) {
+        const opt = document.createElement('option');
+        opt.value = baseCue.id;
+        const eqTag = baseCue.id === store.profile.equippedCueId ? ' (Equipped)' : '';
+        const modTag = store.hasCueOverride(baseCue.id) ? ' *' : '';
+        opt.textContent = `${baseCue.name}${eqTag}${modTag}`;
+        if (baseCue.id === selectedCueId) opt.selected = true;
+        select.appendChild(opt);
+      }
+      select.onchange = () => {
+        selectedCueId = select.value;
+        render();
+      };
+      cueCard.appendChild(select);
+
+      const activeCue = store.getCueWithOverrides(selectedCueId);
+      const metricsEl = el('div', 'cheat-metrics-pill', formatMetrics(activeCue));
+      metricsEl.id = 'cheat-cue-metrics';
+      cueCard.appendChild(metricsEl);
+
+      const sliderList = el('div', 'cheat-slider-list');
+      const statDefs = [
+        ['power', 'Power'],
+        ['aim', 'Aim'],
+        ['spin', 'Spin'],
+        ['control', 'Control']
+      ];
+      for (const [key, label] of statDefs) {
+        const row = el('label', 'cheat-slider-row');
+        row.appendChild(el('span', 'stat-label', label));
+        const input = document.createElement('input');
+        input.id = `cheat-stat-${key}`;
+        input.className = 'cheat-range';
+        input.type = 'range';
+        input.min = '20';
+        input.max = '100';
+        input.step = '1';
+        input.value = String(activeCue[key]);
+        const valEl = el('span', 'stat-val', String(activeCue[key]));
+        valEl.id = `cheat-stat-val-${key}`;
+
+        input.oninput = () => {
+          const val = Number(input.value);
+          valEl.textContent = String(val);
+          const res = store.cheatSetCueStats(selectedCueId, { [key]: val });
+          if (res.ok) {
+            metricsEl.textContent = formatMetrics(res.cue);
+            if (selectedCueId === store.profile.equippedCueId) {
+              this.onEquipChanged('cue', res.cue, true);
+            }
+          }
+        };
+        row.append(input, valEl);
+        sliderList.appendChild(row);
+      }
+      cueCard.appendChild(sliderList);
+
+      const cueBtnRow = el('div', 'cheat-preset-row');
+      const maxBtn = el('button', 'btn btn-brass btn-sm', 'Max Cue (100)');
+      maxBtn.id = 'cheat-max-cue-btn';
+      maxBtn.type = 'button';
+      maxBtn.onclick = () => {
+        const res = store.cheatSetCueStats(selectedCueId, { power: 100, aim: 100, spin: 100, control: 100 });
+        if (res.ok) {
+          if (selectedCueId === store.profile.equippedCueId) {
+            this.onEquipChanged('cue', res.cue, true);
+          }
+          render(`${res.cue.name} stats maxed to 100!`);
+        }
+      };
+
+      const resetBtn = el('button', 'btn btn-secondary btn-sm', 'Reset Cue');
+      resetBtn.id = 'cheat-reset-cue-btn';
+      resetBtn.type = 'button';
+      resetBtn.onclick = () => {
+        store.cheatResetCueStats(selectedCueId);
+        const restored = store.getCueWithOverrides(selectedCueId);
+        if (selectedCueId === store.profile.equippedCueId) {
+          this.onEquipChanged('cue', restored, true);
+        }
+        render(`${restored.name} reset to factory stats.`);
+      };
+
+      const unlockBtn = el('button', 'btn btn-ghost btn-sm', 'Unlock All Gear');
+      unlockBtn.id = 'cheat-unlock-all-btn';
+      unlockBtn.type = 'button';
+      unlockBtn.onclick = () => {
+        store.cheatUnlockAll();
+        render('All cues & cloths unlocked in the Pro Shop!');
+      };
+
+      cueBtnRow.append(maxBtn, resetBtn, unlockBtn);
+      cueCard.appendChild(cueBtnRow);
+
+      // 3) Cheat Code input card
+      const codeCard = el('div', 'cheat-card cheat-card-wide');
+      codeCard.appendChild(el('h3', 'card-title', 'Cheat Code'));
+      const codeRow = el('div', 'cheat-inline-row');
+      const codeInput = document.createElement('input');
+      codeInput.id = 'cheat-code-input';
+      codeInput.className = 'text-input code-input';
+      codeInput.placeholder = 'RICH · JACKPOT · MAXCUE · UNLOCKALL · RESET';
+      codeInput.maxLength = 24;
+
+      const submitCode = () => {
+        const res = store.applyCheatCode(codeInput.value);
+        if (!res.ok) {
+          this.onToast(res.error, true);
+          return;
+        }
+        if (res.kind === 'chips' && res.amount > 0) {
+          onChipsAdded?.(res.amount);
+        }
+        if (res.kind === 'cue' && res.cue) {
+          this.onEquipChanged('cue', res.cue, true);
+        }
+        render(res.message, false);
+      };
+
+      const applyBtn = el('button', 'btn btn-brass btn-sm', 'Apply Code');
+      applyBtn.id = 'cheat-code-btn';
+      applyBtn.type = 'button';
+      applyBtn.onclick = submitCode;
+      codeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitCode();
+        }
+      });
+
+      codeRow.append(codeInput, applyBtn);
+      codeCard.appendChild(codeRow);
+
+      grid.append(coinsCard, cueCard, codeCard);
+      this.body.appendChild(grid);
+
+      if (notice) {
+        this.onToast(notice, isError);
+      }
+    };
+
+    render();
+  }
+
   openHelp() {
     this.open('help', 'Controls & 8-Ball Guide', 'Built for both mouse and touchscreens.');
     const grid = el('div', 'help-grid');
@@ -586,8 +818,8 @@ export class ModalManager {
       ['Power & Strike', 'Pull the cue power bar down (or right on compact mobile portrait) and release to shoot. Slide back under 4% or tap Cancel to abort. Max shot power increases only when purchasing better cues in the Pro Shop.'],
       ['Spin / English', 'Open the cue-ball Spin badge to place the tip contact point for Follow (top), Draw (back), or Left/Right English. Max safe tip offset scales with your cue\'s Spin stat.'],
       ['Ball in Hand & Calling 8', 'On the break or after an opponent foul, drag the glowing cue ball directly. When shooting the 8-ball, tap any pocket ring to call your target pocket.'],
-      ['Keyboard Shortcuts', 'Arrow Left/Right aim · Hold Shift for ultra-fine · Hold Space to charge & release to shoot · R resets spin · Esc cancels.'],
-      ['Single Currency (Chips)', 'Earn Chips by winning matches, sinking balls on the break, banks, combos, and called 8-ball finishes. Unlock new cloths (with unique friction!) and pro cues in the Pro Shop.']
+      ['Keyboard Shortcuts', 'Arrow Left/Right aim · Hold Shift for ultra-fine · Hold Space to charge & release to shoot · R resets spin · Esc cancels · Shift+C or ~ opens Cheat Console.'],
+      ['Single Currency (Chips)', 'Earn Chips by winning matches, sinking balls on the break, banks, combos, and called 8-ball finishes — or tap the ⚡ Cheat Console button to add Chips or customize cue stats.']
     ];
     for (const [title, desc] of items) {
       const box = el('div', 'mode-card');

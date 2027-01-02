@@ -1175,6 +1175,110 @@ button, input, textarea {
   display: none !important;
 }
 
+/* Cheat Console */
+.cheat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.cheat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+}
+
+.cheat-card-wide {
+  grid-column: 1 / -1;
+}
+
+.cheat-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cheat-inline-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.cheat-inline-row .text-input {
+  flex: 1 1 150px;
+  min-width: 120px;
+}
+
+.cheat-select {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: #1b1612;
+  color: var(--text-main);
+  font-size: 0.86rem;
+}
+
+.cheat-metrics-pill {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--brass-bright);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(224, 184, 96, 0.10);
+  border: 1px solid rgba(224, 184, 96, 0.28);
+}
+
+.cheat-slider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cheat-slider-row {
+  display: grid;
+  grid-template-columns: 62px 1fr 34px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+
+.cheat-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+  cursor: pointer;
+}
+
+.cheat-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--brass-bright), var(--brass-deep));
+  border: 1px solid rgba(255, 244, 210, 0.65);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.cheat-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--brass-bright), var(--brass-deep));
+  border: 1px solid rgba(255, 244, 210, 0.65);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
 /* Responsive Tablet & Mobile */
 @media (max-width: 960px) {
   .top-bar {

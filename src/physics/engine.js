@@ -55,7 +55,10 @@ export function getMaxSpeedForCue(cueStats = DEFAULT_CUE_STATS) {
 }
 
 export function getMaxSpinRadius(cueStats = DEFAULT_CUE_STATS) {
-  const s = Math.max(60, Math.min(100, cueStats.spin ?? 75));
+  const s = Math.max(20, Math.min(100, cueStats.spin ?? 75));
+  if (s < 60) {
+    return 0.20 + ((s - 20) / 40) * 0.28; // 0.20 .. 0.48
+  }
   return Math.min(0.62, 0.48 + ((s - 60) / 38) * 0.14);
 }
 
@@ -97,7 +100,10 @@ export function strikeCueBall(balls, aimAngle, powerNormalized, spinX = 0, spinY
   }
 
   // Cue-ball squirt (deflection opposite to English), reduced by cue control stat
-  const controlNorm = Math.max(0, Math.min(1, ((cueStats.control ?? 75) - 60) / 38));
+  const controlVal = Math.max(20, Math.min(100, cueStats.control ?? 75));
+  const controlNorm = controlVal < 60
+    ? -((60 - controlVal) / 40) * 0.65
+    : Math.min(1, (controlVal - 60) / 38);
   const maxSquirtRad = (1.2 - controlNorm * 0.85) * (Math.PI / 180);
   const squirtAngle = -sx * maxSquirtRad * (0.4 + 0.6 * p);
   const shotAngle = aimAngle + squirtAngle;
