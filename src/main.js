@@ -48,6 +48,7 @@ class ApexEightBallApp {
     this.roomInfo = null; // { code, playerIndex, version, pollTimer }
     this.chipDeltaTimer = null;
     this.activeShotIsBreak = false;
+    this.breakRackSoundPlayed = false;
     this.isSimulating = false;
     this.isAnimatingStrike = false;
     this.isAiThinking = false;
@@ -451,8 +452,9 @@ class ApexEightBallApp {
       const strikeInfo = strikeCueBall(this.balls, angle, power, spinX, spinY, cue);
       if (!strikeInfo) return;
 
-      soundEngine.playCueStrike(power);
+      soundEngine.playCueStrike(power, Math.hypot(spinX, spinY), cue.shaftType);
       this.activeShotIsBreak = Boolean(this.gameState.isBreakShot);
+      this.breakRackSoundPlayed = false;
       this.isSimulating = true;
       this.gameState.ballInHand = false;
       this.gameState.kitchenOnly = false;
@@ -496,7 +498,12 @@ class ApexEightBallApp {
     for (const ev of events) {
       const pan = Math.max(-0.85, Math.min(0.85, ev.x / HX));
       if (ev.type === 'ball') {
-        soundEngine.playBallClack(ev.speed, pan);
+        if (this.activeShotIsBreak && !this.breakRackSoundPlayed && (ev.aId === 0 || ev.bId === 0)) {
+          this.breakRackSoundPlayed = true;
+          soundEngine.playBreakScatter(ev.speed, pan);
+        } else {
+          soundEngine.playBallClack(ev.speed, pan);
+        }
         sum.ballHitCount++;
         if (sum.firstContactId === null && (ev.aId === 0 || ev.bId === 0)) {
           sum.firstContactId = ev.aId === 0 ? ev.bId : ev.aId;
@@ -504,7 +511,7 @@ class ApexEightBallApp {
           sum.comboHit = true;
         }
       } else if (ev.type === 'cushion') {
-        soundEngine.playCushionThud(ev.speed, pan);
+        soundEngine.playCushionThud(ev.speed, pan, Boolean(ev.isJaw));
         allRailSet.add(ev.ballId);
         if (sum.firstContactId !== null) {
           railAfterSet.add(ev.ballId);
@@ -513,7 +520,8 @@ class ApexEightBallApp {
           sum.cueCushionBeforeContact = true;
         }
       } else if (ev.type === 'pocket') {
-        soundEngine.playPocketDrop(pan);
+        const alreadyPocketed = this.balls.filter((b) => b.id > 0 && b.state !== 'active').length - 1;
+        soundEngine.playPocketDrop(pan, ev.speed ?? 1.5, Math.max(0, alreadyPocketed));
         sum.pocketed.push({ ballId: ev.ballId, pocketId: ev.pocketId });
       }
     }
@@ -525,6 +533,7 @@ class ApexEightBallApp {
   onShotSettled() {
     this.isSimulating = false;
     this.activeShotIsBreak = false;
+    soundEngine.updateRollSound(0);
     const summary = this.currentShotSummary || { pocketed: [], railAfterContactIds: [], allRailBallIds: [] };
     this.currentShotSummary = null;
 
@@ -890,11 +899,18 @@ class ApexEightBallApp {
       }
       if (steps >= 12) this.accumulator = 0;
 
+      let totalSpeed = 0;
+      for (const b of this.balls) {
+        if (b.state === 'active') totalSpeed += Math.hypot(b.vx, b.vy);
+      }
+      soundEngine.updateRollSound(totalSpeed);
+
       if (!areBallsMoving(this.balls)) {
         this.onShotSettled();
       }
     } else {
       this.accumulator = 0;
+      soundEngine.updateRollSound(0);
     }
 
     const showCue = !this.isSimulating && (this.canHumanShoot() || this.isAiThinking || this.isAnimatingStrike);
