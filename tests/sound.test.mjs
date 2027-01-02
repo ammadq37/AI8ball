@@ -73,10 +73,17 @@ test('phenolic ball clack is crisper (higher ZCR) than deep cushion thud, and va
   const cushion0 = generateCushionThudSamples(SR, 0);
   const cushion1 = generateCushionThudSamples(SR, 1);
 
+  const clackStats = stats(clack0);
+  const cushionStats = stats(cushion0);
+  const mean = clack0.reduce((acc, v) => acc + v, 0) / clack0.length;
+
+  assert.ok(clackStats.zcr > 0.12, `Expected clinky ball ZCR > 0.12, got ${clackStats.zcr.toFixed(4)}`);
   assert.ok(
-    stats(clack0).zcr > stats(cushion0).zcr * 2.0,
-    `Expected phenolic clack ZCR (${stats(clack0).zcr.toFixed(4)}) > 2x cushion ZCR (${stats(cushion0).zcr.toFixed(4)})`
+    clackStats.zcr > cushionStats.zcr * 5.0,
+    `Expected phenolic clack ZCR (${clackStats.zcr.toFixed(4)}) > 5x cushion ZCR (${cushionStats.zcr.toFixed(4)})`
   );
+  assert.ok(Math.abs(mean) < 0.01, `Expected near-zero DC offset on clack, got ${mean.toFixed(5)}`);
+  assert.ok(tailMaxAbs(clack0, 2) < 0.03, `Expected clean clack tail (< 0.03), got ${tailMaxAbs(clack0, 2).toFixed(4)}`);
   assert.ok(rmsDiff(clack0, clack1) > 0.05, 'Round-robin clack variants should differ');
   assert.ok(rmsDiff(cushion0, cushion1) > 0.02, 'Round-robin cushion variants should differ');
 });

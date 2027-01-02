@@ -58,61 +58,70 @@ function softNormalize(data, targetPeak = 0.94, drive = 1.25) {
   return data;
 }
 
+function normalizeLinear(data, targetPeak = 0.94) {
+  let maxAbs = 0;
+  for (let i = 0; i < data.length; i++) {
+    const a = Math.abs(data[i]);
+    if (a > maxAbs) maxAbs = a;
+  }
+  if (maxAbs > 1e-6) {
+    const scale = targetPeak / maxAbs;
+    for (let i = 0; i < data.length; i++) {
+      data[i] *= scale;
+    }
+  }
+  return data;
+}
+
 /**
- * Generates a realistic 55ms phenolic resin ball-ball collision impulse:
- * Hertzian contact pulse + fixed spherical resin modes + table-coupled wood body.
+ * Generates a crisp, clinky 48ms Aramith phenolic/ceramic ball-ball collision impulse:
+ * zero-mean bipolar Hertzian dipole click + glassy spherical clink modes (2.7–9.4 kHz).
  */
 export function generatePhenolicClackSamples(sampleRate = 44100, variant = 0) {
-  const len = Math.max(128, Math.floor(sampleRate * 0.055));
+  const len = Math.max(128, Math.floor(sampleRate * 0.048));
   const data = new Float32Array(len);
   const rng = mulberry32(104729 + variant * 7919);
-  const detune = 0.96 + ((variant % 4) * 0.028) + (rng() - 0.5) * 0.014;
+  const detune = 0.965 + ((variant % 4) * 0.025) + (rng() - 0.5) * 0.014;
 
-  // Fixed-pitch spherical phenolic modes (no pitch sweep)
-  const resinModes = [
-    { f: 2280 * detune, tau: 0.0028, amp: 0.56, ph: rng() * 0.35 },
-    { f: 3340 * detune * (0.985 + rng() * 0.03), tau: 0.0019, amp: 0.44, ph: rng() * 0.35 },
-    { f: 4680 * detune * (0.98 + rng() * 0.04), tau: 0.0011, amp: 0.30, ph: rng() * 0.35 }
-  ];
-  // Table-coupled lower body resonance (slate + phenolic mass)
-  const bodyModes = [
-    { f: 195 * (0.96 + rng() * 0.08), tau: 0.014, amp: 0.28, ph: 0 },
-    { f: 540 * (0.96 + rng() * 0.08), tau: 0.0075, amp: 0.32, ph: rng() * 0.2 },
-    { f: 1180 * (0.96 + rng() * 0.08), tau: 0.0046, amp: 0.26, ph: rng() * 0.25 }
+  // Clean fixed-pitch ceramic/phenolic spherical clink modes (zero pitch sweep)
+  const clinkModes = [
+    { f: 1680 * detune, tau: 0.0042, amp: 0.18, ph: rng() * 0.25 },
+    { f: 2740 * detune * (0.985 + rng() * 0.03), tau: 0.0085, amp: 0.48, ph: rng() * 0.3 },
+    { f: 3920 * detune * (0.985 + rng() * 0.03), tau: 0.0074, amp: 0.65, ph: rng() * 0.3 },
+    { f: 5380 * detune * (0.98 + rng() * 0.04), tau: 0.0058, amp: 0.54, ph: rng() * 0.35 },
+    { f: 7180 * detune * (0.98 + rng() * 0.04), tau: 0.0040, amp: 0.36, ph: rng() * 0.35 },
+    { f: 9350 * detune * (0.98 + rng() * 0.04), tau: 0.0024, amp: 0.20, ph: rng() * 0.35 }
   ];
 
-  const hpPrev = { x: 0 };
-  const hertzDur = 0.00045;
+  let prevNoise = 0;
+  const dipoleDur = 0.00024;
 
   for (let i = 0; i < len; i++) {
     const t = i / sampleRate;
     let s = 0;
 
-    // Hertzian raised half-sine contact impulse
-    if (t < hertzDur) {
-      const h = Math.sin((Math.PI * t) / hertzDur);
-      s += h * h * 0.92;
+    // Zero-mean bipolar Hertzian acoustic dipole wavelet (sharp contact click, zero DC pop)
+    if (t < dipoleDur) {
+      const u = t / dipoleDur;
+      s += Math.sin(2 * Math.PI * u) * Math.sin(Math.PI * u) * 0.80;
     }
 
-    for (const m of resinModes) {
-      s += m.amp * Math.exp(-t / m.tau) * Math.sin(2 * Math.PI * m.f * t + m.ph);
-    }
-    for (const m of bodyModes) {
+    for (const m of clinkModes) {
       s += m.amp * Math.exp(-t / m.tau) * Math.sin(2 * Math.PI * m.f * t + m.ph);
     }
 
-    // Crisp micro air transient
-    if (t < 0.012) {
+    // Tight high-passed contact micro-transient
+    if (t < 0.009) {
       const white = rng() * 2 - 1;
-      const diff = white - hpPrev.x * 0.72;
-      hpPrev.x = white;
-      s += diff * 0.26 * Math.exp(-t / 0.0022);
+      const hp = white - 0.85 * prevNoise;
+      prevNoise = white;
+      s += hp * 0.18 * Math.exp(-t / 0.0020);
     }
 
     data[i] = s;
   }
 
-  softNormalize(data, 0.95, 1.35);
+  normalizeLinear(data, 0.94);
   applyTailFade(data, Math.floor(sampleRate * 0.004));
   return data;
 }
@@ -407,13 +416,13 @@ class SoundEngine {
 
     const lowShelf = ctx.createBiquadFilter();
     lowShelf.type = 'lowshelf';
-    lowShelf.frequency.value = 150;
-    lowShelf.gain.value = 2.8;
+    lowShelf.frequency.value = 140;
+    lowShelf.gain.value = 2.0;
 
     const highShelf = ctx.createBiquadFilter();
     highShelf.type = 'highshelf';
-    highShelf.frequency.value = 5400;
-    highShelf.gain.value = -2.5;
+    highShelf.frequency.value = 8500;
+    highShelf.gain.value = -1.0;
 
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -12;
@@ -532,7 +541,7 @@ class SoundEngine {
     return dry;
   }
 
-  playBuffer(buffer, { gain = 0.5, pan = 0, playbackRate = 1, lowpassHz = 0, delaySec = 0, sendReverb = true } = {}) {
+  playBuffer(buffer, { gain = 0.5, pan = 0, playbackRate = 1, highpassHz = 0, lowpassHz = 0, delaySec = 0, sendReverb = true } = {}) {
     if (!this.ctx || !buffer) return;
     const t = this.ctx.currentTime + Math.max(0, delaySec);
     const src = this.ctx.createBufferSource();
@@ -540,6 +549,14 @@ class SoundEngine {
     src.playbackRate.value = Math.max(0.5, Math.min(1.6, playbackRate));
 
     let node = src;
+    if (highpassHz > 0) {
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = Math.max(40, Math.min(8000, highpassHz));
+      hp.Q.value = 0.7;
+      node.connect(hp);
+      node = hp;
+    }
     if (lowpassHz > 0) {
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
@@ -606,10 +623,11 @@ class SoundEngine {
     const intensity = Math.min(1, Math.pow(speed / 5.8, 0.72));
     const buf = this.pickNext(this.banks.clacks, 'clack');
     this.playBuffer(buf, {
-      gain: 0.06 + intensity * 0.68,
+      gain: 0.08 + intensity * 0.64,
       pan: xNorm,
-      playbackRate: 0.96 + Math.random() * 0.09,
-      lowpassHz: 950 + intensity * 5200,
+      playbackRate: 0.97 + Math.random() * 0.08 + intensity * 0.03,
+      highpassHz: 750,
+      lowpassHz: 4200 + intensity * 9000,
       delaySec,
       sendReverb: true
     });
