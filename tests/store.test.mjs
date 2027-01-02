@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CLOTHS, CUES, getCueById } from '../src/data/catalog.js';
+import { CLOTHS, CUES, STARTING_CHIPS, getCueById } from '../src/data/catalog.js';
 import { getAimMetricsForCue, getMaxSpeedForCue, getMaxSpinRadius } from '../src/physics/engine.js';
-import { ProfileStore } from '../src/game/store.js';
+import { ProfileStore, decodeProfileBackup, encodeProfileBackup, sanitizeProfile } from '../src/game/store.js';
 
 test('cheatAddChips and cheatSetChips update balance accurately and clamp invalid values', () => {
   const s = new ProfileStore();
@@ -80,9 +80,10 @@ test('cheatUnlockAll unlocks every cue and cloth', () => {
   }
 });
 
-test('applyCheatCode handles RICH, JACKPOT, MAXCUE, UNLOCKALL, RESET, and rejects unknown codes', () => {
+test('applyCheatCode handles RICH, JACKPOT, MAXCUE, UNLOCKALL, RESET (including Chips), and rejects unknown codes', () => {
   const s = new ProfileStore();
   const start = s.getChips();
+  assert.equal(start, STARTING_CHIPS);
 
   const rich = s.applyCheatCode('  rich ');
   assert.equal(rich.ok, true);
@@ -106,9 +107,86 @@ test('applyCheatCode handles RICH, JACKPOT, MAXCUE, UNLOCKALL, RESET, and reject
 
   const reset = s.applyCheatCode('reset');
   assert.equal(reset.ok, true);
+  assert.equal(reset.kind, 'reset');
+  assert.equal(reset.balance, STARTING_CHIPS);
+  assert.equal(s.getChips(), STARTING_CHIPS);
   assert.equal(s.hasCueOverride('maple-house'), false);
   assert.equal(s.getEquippedCue().power, getCueById('maple-house').power);
 
+  // Also resets Chips upward from 0 back to STARTING_CHIPS
+  s.cheatSetChips(0);
+  assert.equal(s.getChips(), 0);
+  const resetFromZero = s.applyCheatCode('RESET');
+  assert.equal(resetFromZero.ok, true);
+  assert.equal(s.getChips(), STARTING_CHIPS);
+
   const bad = s.applyCheatCode('NOTACODE');
   assert.equal(bad.ok, false);
+});
+
+test('sanitizeProfile enforces valid gear, deduplication, and stats invariants', () => {
+  const clean = sanitizeProfile({
+    chips: -50,
+    ownedCues: ['maple-house', 'maple-house', 'not-a-cue', 'rosewood-classic'],
+    equippedCueId: 'gilded-sovereign', // not owned
+    ownedCloths: ['bad-cloth'],
+    equippedClothId: 'artisan-teal',
+    cueStatOverrides: { 'maple-house': { power: 150, aim: 10 }, fake: { power: 99 } },
+    stats: { played: 3, won: 9, streak: 5, bestStreak: 12, totalChipsEarned: -20 },
+    playerName: '   '
+  });
+
+  assert.equal(clean.chips, 0);
+  assert.deepEqual(clean.ownedCues, ['maple-house', 'rosewood-classic']);
+  assert.equal(clean.equippedCueId, 'maple-house');
+  assert.deepEqual(clean.ownedCloths, [CLOTHS[0].id]);
+  assert.equal(clean.equippedClothId, CLOTHS[0].id);
+  assert.deepEqual(clean.cueStatOverrides, { 'maple-house': { power: 100, aim: 20 } });
+  assert.deepEqual(clean.stats, { played: 3, won: 3, streak: 3, bestStreak: 3, totalChipsEarned: 0 });
+  assert.equal(clean.playerName, 'Player 1');
+});
+
+test('hydrateProfile skips persistenceHandler while subsequent saves persist to it', () => {
+  const s = new ProfileStore();
+  let saveCalls = 0;
+  let lastSaved = null;
+  let hydrateCalls = 0;
+
+  s.setPersistenceHandler((p) => {
+    saveCalls += 1;
+    lastSaved = p;
+  });
+  s.onHydrate(() => {
+    hydrateCalls += 1;
+  });
+
+  s.hydrateProfile({ chips: 2222, playerName: 'CloudAce', ownedCues: ['maple-house', 'ivory-crown'], equippedCueId: 'ivory-crown' });
+  assert.equal(saveCalls, 0);
+  assert.equal(hydrateCalls, 1);
+  assert.equal(s.getChips(), 2222);
+  assert.equal(s.profile.equippedCueId, 'ivory-crown');
+
+  s.cheatAddChips(300);
+  assert.equal(saveCalls, 1);
+  assert.equal(lastSaved.chips, 2522);
+});
+
+test('encodeProfileBackup and decodeProfileBackup round-trip safely and reject bad input', () => {
+  const profile = sanitizeProfile({
+    chips: 4321,
+    playerName: 'AceBreak',
+    ownedCues: ['maple-house', 'rosewood-classic'],
+    equippedCueId: 'rosewood-classic',
+    ownedCloths: ['tournament-emerald', 'midnight-slate'],
+    equippedClothId: 'midnight-slate',
+    stats: { played: 10, won: 7, streak: 2, bestStreak: 4, totalChipsEarned: 1900 }
+  });
+
+  const code = encodeProfileBackup(profile);
+  assert.ok(code.startsWith('AI8P-'));
+  const restored = decodeProfileBackup(`  ${code}  `);
+  assert.deepEqual(restored, profile);
+
+  assert.throws(() => decodeProfileBackup('INVALID-CODE'), /Invalid backup code/);
+  assert.throws(() => decodeProfileBackup('AI8P-!!!'), /Invalid backup code/);
 });

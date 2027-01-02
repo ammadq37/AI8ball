@@ -18,6 +18,7 @@ import {
 } from './game/rules.js';
 import { chooseAiShot } from './game/ai.js';
 import { store } from './game/store.js';
+import { authService } from './game/auth.js';
 import {
   createRoom,
   decodeTurnCode,
@@ -141,18 +142,76 @@ class ApexEightBallApp {
         if (!silent) this.flashEquipped(kind);
         this.updateHud();
         void item;
-      }
+      },
+      getAuthState: () => authService.getState(),
+      onOpenAccount: (initialTab = 'login') => this.openAccount(initialTab)
     });
 
     this.bindTopBar();
     this.setupResizeObserver();
     store.subscribe(() => this.updateHud());
+    store.onHydrate(() => {
+      this.renderer.tableCache = null;
+      this.controls.renderSpinWidgets();
+      this.controls.updatePowerUi(this.chargePower);
+      soundEngine.setMuted(store.profile.muted);
+      this.updateMuteButton();
+      if (this.mode !== 'room') {
+        this.gameState.playerNames[0] = store.profile.playerName || 'Player 1';
+      }
+      this.updateHud();
+    });
+    authService.subscribe((state) => this.updateAccountButton(state));
+    this.updateAccountButton(authService.getState());
+    authService.restoreSession();
+
+    window.addEventListener('pagehide', () => {
+      authService.flushPendingSave();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        authService.flushPendingSave();
+      }
+    });
+
     soundEngine.setMuted(store.profile.muted);
     this.updateMuteButton();
     this.aimAngle = 0;
     this.updateHud();
 
     requestAnimationFrame((t) => this.loop(t));
+  }
+
+  updateAccountButton(authState) {
+    const btn = $('btn-account');
+    const dot = $('account-dot');
+    const label = $('account-btn-label');
+    if (!btn || !label) return;
+    if (authState?.isSignedIn) {
+      btn.classList.add('is-signed-in');
+      if (dot) dot.hidden = false;
+      label.textContent = authState.username;
+      btn.title = `Signed in as ${authState.username} (${authState.mode === 'server' ? 'Saved on server' : 'Saved in browser'})`;
+    } else {
+      btn.classList.remove('is-signed-in');
+      if (dot) dot.hidden = true;
+      label.textContent = 'Sign in';
+      btn.title = 'Sign In & Saved Progress';
+    }
+  }
+
+  openAccount(initialTab = 'login') {
+    this.modals.openAccount({
+      initialTab,
+      authService,
+      onAuthChanged: (state) => {
+        this.updateAccountButton(state);
+        if (this.mode !== 'room') {
+          this.gameState.playerNames[0] = store.profile.playerName || 'Player 1';
+        }
+        this.updateHud();
+      }
+    });
   }
 
   openCheats() {
@@ -168,6 +227,7 @@ class ApexEightBallApp {
 
   bindTopBar() {
     $('wallet-btn').addEventListener('click', () => this.modals.openStore('cues'));
+    $('btn-account')?.addEventListener('click', () => this.openAccount('login'));
     $('btn-store').addEventListener('click', () => this.modals.openStore('cues'));
     $('btn-cloths').addEventListener('click', () => this.modals.openLoadout('cloths'));
     $('btn-cues').addEventListener('click', () => this.modals.openLoadout('cues'));

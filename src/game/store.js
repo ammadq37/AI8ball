@@ -13,6 +13,10 @@ const MAX_CHIPS_BALANCE = 99999999;
 const MAX_CHEAT_ADD = 1000000;
 const CUE_STAT_KEYS = ['power', 'aim', 'spin', 'control'];
 
+const CUE_IDS = new Set(CUES.map((c) => c.id));
+const CLOTH_IDS = new Set(CLOTHS.map((c) => c.id));
+const BACKUP_PREFIX = 'AI8P-';
+
 function clampInt(value, min, max, fallback = min) {
   const num = Number(value);
   if (!Number.isFinite(num)) return fallback;
@@ -39,7 +43,7 @@ function sanitizeCueOverrides(raw) {
   return clean;
 }
 
-function defaultProfile() {
+export function defaultProfile() {
   return {
     chips: STARTING_CHIPS,
     ownedCues: [CUES[0].id],
@@ -60,9 +64,98 @@ function defaultProfile() {
   };
 }
 
+export function sanitizeProfile(raw) {
+  const base = defaultProfile();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const ownedCuesSet = new Set();
+  if (Array.isArray(raw.ownedCues)) {
+    for (const id of raw.ownedCues) {
+      if (typeof id === 'string' && CUE_IDS.has(id)) ownedCuesSet.add(id);
+    }
+  }
+  const ownedCues = ownedCuesSet.size > 0 ? Array.from(ownedCuesSet) : base.ownedCues;
+
+  const ownedClothsSet = new Set();
+  if (Array.isArray(raw.ownedCloths)) {
+    for (const id of raw.ownedCloths) {
+      if (typeof id === 'string' && CLOTH_IDS.has(id)) ownedClothsSet.add(id);
+    }
+  }
+  const ownedCloths = ownedClothsSet.size > 0 ? Array.from(ownedClothsSet) : base.ownedCloths;
+
+  const equippedCueId = (typeof raw.equippedCueId === 'string' && ownedCues.includes(raw.equippedCueId))
+    ? raw.equippedCueId
+    : ownedCues[0];
+  const equippedClothId = (typeof raw.equippedClothId === 'string' && ownedCloths.includes(raw.equippedClothId))
+    ? raw.equippedClothId
+    : ownedCloths[0];
+
+  const playerName = String(raw.playerName ?? base.playerName).trim().slice(0, 20) || base.playerName;
+
+  const rawStats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
+  const played = clampInt(rawStats.played, 0, 1000000, 0);
+  const won = clampInt(rawStats.won, 0, played, 0);
+  const bestStreak = clampInt(rawStats.bestStreak, 0, won, 0);
+  const streak = clampInt(rawStats.streak, 0, bestStreak, 0);
+  const totalChipsEarned = clampInt(rawStats.totalChipsEarned, 0, 1000000000, 0);
+
+  return {
+    chips: clampInt(raw.chips, 0, MAX_CHIPS_BALANCE, STARTING_CHIPS),
+    ownedCues,
+    ownedCloths,
+    equippedCueId,
+    equippedClothId,
+    cueStatOverrides: sanitizeCueOverrides(raw.cueStatOverrides),
+    muted: Boolean(raw.muted),
+    playerName,
+    stats: { played, won, streak, bestStreak, totalChipsEarned },
+    savedMatches: Array.isArray(raw.savedMatches) ? raw.savedMatches.slice(0, 12) : []
+  };
+}
+
+export function encodeProfileBackup(profile) {
+  const clean = sanitizeProfile(profile);
+  const json = JSON.stringify({ v: 1, profile: clean });
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return BACKUP_PREFIX + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function decodeProfileBackup(rawCode) {
+  const trimmed = String(rawCode || '').trim();
+  if (!trimmed.startsWith(BACKUP_PREFIX)) {
+    throw new Error('Invalid backup code.');
+  }
+  let payload = trimmed.slice(BACKUP_PREFIX.length).replace(/-/g, '+').replace(/_/g, '/');
+  if (!payload || !/^[A-Za-z0-9+/=]+$/.test(payload)) {
+    throw new Error('Invalid backup code.');
+  }
+  while (payload.length % 4) payload += '=';
+  try {
+    const bin = atob(payload);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (!parsed || typeof parsed !== 'object' || !parsed.profile || typeof parsed.profile !== 'object') {
+      throw new Error('Invalid backup code.');
+    }
+    return sanitizeProfile(parsed.profile);
+  } catch {
+    throw new Error('Invalid backup code.');
+  }
+}
+
 export class ProfileStore {
   constructor() {
     this.listeners = new Set();
+    this.hydrateListeners = new Set();
+    this.persistenceHandler = null;
     this.profile = this.load();
   }
 
@@ -73,29 +166,31 @@ export class ProfileStore {
       }
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultProfile();
-      const parsed = JSON.parse(raw);
-      const base = defaultProfile();
-      return {
-        ...base,
-        ...parsed,
-        ownedCues: Array.isArray(parsed.ownedCues) && parsed.ownedCues.length ? parsed.ownedCues : base.ownedCues,
-        ownedCloths: Array.isArray(parsed.ownedCloths) && parsed.ownedCloths.length ? parsed.ownedCloths : base.ownedCloths,
-        cueStatOverrides: sanitizeCueOverrides(parsed.cueStatOverrides),
-        stats: { ...base.stats, ...(parsed.stats || {}) },
-        savedMatches: Array.isArray(parsed.savedMatches) ? parsed.savedMatches : []
-      };
+      return sanitizeProfile(JSON.parse(raw));
     } catch {
       return defaultProfile();
     }
   }
 
+  getSerializableProfile() {
+    return sanitizeProfile(this.profile);
+  }
+
+  setPersistenceHandler(fn) {
+    this.persistenceHandler = typeof fn === 'function' ? fn : null;
+  }
+
   save() {
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.profile));
+    if (this.persistenceHandler) {
+      this.persistenceHandler(this.getSerializableProfile());
+    } else {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.profile));
+        }
+      } catch {
+        // ignore quota/private mode errors
       }
-    } catch {
-      // ignore quota/private mode errors
     }
     this.emit();
   }
@@ -105,10 +200,34 @@ export class ProfileStore {
     return () => this.listeners.delete(fn);
   }
 
+  onHydrate(fn) {
+    this.hydrateListeners.add(fn);
+    return () => this.hydrateListeners.delete(fn);
+  }
+
   emit() {
     for (const fn of this.listeners) {
       fn(this.profile);
     }
+  }
+
+  emitHydrate() {
+    for (const fn of this.hydrateListeners) {
+      fn(this.profile);
+    }
+  }
+
+  hydrateProfile(raw) {
+    this.profile = sanitizeProfile(raw);
+    this.emit();
+    this.emitHydrate();
+  }
+
+  loadGuestProfile() {
+    this.persistenceHandler = null;
+    this.profile = this.load();
+    this.emit();
+    this.emitHydrate();
   }
 
   getChips() {
@@ -311,8 +430,16 @@ export class ProfileStore {
       return { ok: true, kind: 'unlock', message: `Code ${code}: All cues & cloths unlocked!` };
     }
     if (code === 'RESET') {
-      this.cheatResetCueStats(null);
-      return { ok: true, kind: 'cue', cue: this.getEquippedCue(), message: `Code ${code}: All cue stats reset to defaults.` };
+      this.profile.cueStatOverrides = {};
+      this.profile.chips = STARTING_CHIPS;
+      this.save();
+      return {
+        ok: true,
+        kind: 'reset',
+        cue: this.getEquippedCue(),
+        balance: this.profile.chips,
+        message: `Code ${code}: Cue stats and Chips reset to defaults (${STARTING_CHIPS.toLocaleString()} Chips).`
+      };
     }
     return { ok: false, error: `Unknown code "${code}". Try RICH, JACKPOT, MAXCUE, UNLOCKALL, or RESET.` };
   }

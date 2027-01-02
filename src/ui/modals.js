@@ -1,7 +1,7 @@
 import { AI_TIERS, CLOTHS, CUES, CURRENCY_NAME, MATCH_STAKES, REFILL_AMOUNT } from '../data/catalog.js';
 import { getAimMetricsForCue, getMaxSpeedForCue } from '../physics/engine.js';
 import { renderClothPreview, renderCuePreview } from '../render/tableRenderer.js';
-import { store } from '../game/store.js';
+import { encodeProfileBackup, store } from '../game/store.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -23,7 +23,18 @@ function statBarRow(label, value) {
 }
 
 export class ModalManager {
-  constructor({ modalBackdrop, modalBody, modalTitle, modalSubtitle, modalHeaderExtra, modalCloseBtn, onToast, onEquipChanged }) {
+  constructor({
+    modalBackdrop,
+    modalBody,
+    modalTitle,
+    modalSubtitle,
+    modalHeaderExtra,
+    modalCloseBtn,
+    onToast,
+    onEquipChanged,
+    getAuthState = null,
+    onOpenAccount = null
+  }) {
     this.backdrop = modalBackdrop;
     this.body = modalBody;
     this.title = modalTitle;
@@ -32,6 +43,8 @@ export class ModalManager {
     this.closeBtn = modalCloseBtn;
     this.onToast = onToast;
     this.onEquipChanged = onEquipChanged;
+    this.getAuthState = getAuthState;
+    this.onOpenAccount = onOpenAccount;
     this.activeModal = null;
     this.defaultSubtitle = '';
     this.noticeTimer = null;
@@ -43,6 +56,19 @@ export class ModalManager {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.activeModal) this.close();
     });
+  }
+
+  buildGuestSyncBar() {
+    if (!this.getAuthState || !this.onOpenAccount) return null;
+    const state = this.getAuthState();
+    if (state?.isSignedIn) return null;
+    const bar = el('div', 'guest-sync-bar');
+    bar.appendChild(el('span', '', 'Playing as Guest — sign in to keep your progress in an account.'));
+    const btn = el('button', 'btn btn-secondary btn-xs', 'Sign In');
+    btn.type = 'button';
+    btn.onclick = () => this.onOpenAccount('login');
+    bar.appendChild(btn);
+    return bar;
   }
 
   open(id, title, subtitle = '') {
@@ -97,6 +123,9 @@ export class ModalManager {
       this.open('store', 'Pro Shop & Armory', `Spend ${CURRENCY_NAME} to unlock tournament cues and cloth weaves.`);
       const wallet = el('div', 'wallet-chip-pill', `${store.getChips().toLocaleString()} ${CURRENCY_NAME}`);
       this.headerExtra.appendChild(wallet);
+
+      const guestBar = this.buildGuestSyncBar();
+      if (guestBar) this.body.appendChild(guestBar);
 
       const topRow = el('div', 'modal-tabs-row');
       const tabs = el('div', 'segmented-tabs');
@@ -596,6 +625,9 @@ export class ModalManager {
       const wallet = el('div', 'wallet-chip-pill', `${store.getChips().toLocaleString()} ${CURRENCY_NAME}`);
       this.headerExtra.appendChild(wallet);
 
+      const guestBar = this.buildGuestSyncBar();
+      if (guestBar) this.body.appendChild(guestBar);
+
       const grid = el('div', 'cheat-grid');
 
       // 1) Coins / Chips card
@@ -779,7 +811,7 @@ export class ModalManager {
         if (res.kind === 'chips' && res.amount > 0) {
           onChipsAdded?.(res.amount);
         }
-        if (res.kind === 'cue' && res.cue) {
+        if ((res.kind === 'cue' || res.kind === 'reset') && res.cue) {
           this.onEquipChanged('cue', res.cue, true);
         }
         render(res.message, false);
@@ -805,6 +837,288 @@ export class ModalManager {
       if (notice) {
         this.onToast(notice, isError);
       }
+    };
+
+    render();
+  }
+
+  openAccount({ initialTab = 'login', authService, onAuthChanged } = {}) {
+    let tab = initialTab === 'register' ? 'register' : 'login';
+
+    const render = (notice = null, isError = false) => {
+      const authState = authService.getState();
+
+      if (!authState.isSignedIn) {
+        this.open(
+          'account',
+          'Player Account',
+          'Sign in or create an account to keep your Chips, gear, stats, and tuning.'
+        );
+
+        const tabs = el('div', 'segmented-tabs');
+        const loginTab = el('button', `seg-tab${tab === 'login' ? ' is-active' : ''}`, 'Sign In');
+        loginTab.id = 'auth-tab-login';
+        loginTab.type = 'button';
+        const regTab = el('button', `seg-tab${tab === 'register' ? ' is-active' : ''}`, 'Create Account');
+        regTab.id = 'auth-tab-register';
+        regTab.type = 'button';
+        loginTab.onclick = () => { tab = 'login'; render(); };
+        regTab.onclick = () => { tab = 'register'; render(); };
+        tabs.append(loginTab, regTab);
+        this.body.appendChild(tabs);
+
+        const form = el('form', 'auth-form');
+        form.autocomplete = 'on';
+
+        if (tab === 'login') {
+          const userGroup = el('label', 'field-group');
+          userGroup.appendChild(el('span', 'field-label', 'Username'));
+          const userInput = document.createElement('input');
+          userInput.id = 'auth-login-username';
+          userInput.className = 'text-input';
+          userInput.type = 'text';
+          userInput.placeholder = 'Enter username';
+          userInput.maxLength = 20;
+          userInput.autocomplete = 'username';
+          userGroup.appendChild(userInput);
+
+          const passGroup = el('label', 'field-group');
+          passGroup.appendChild(el('span', 'field-label', 'Password'));
+          const passInput = document.createElement('input');
+          passInput.id = 'auth-login-password';
+          passInput.className = 'text-input';
+          passInput.type = 'password';
+          passInput.placeholder = 'Enter password';
+          passInput.maxLength = 72;
+          passInput.autocomplete = 'current-password';
+          passGroup.appendChild(passInput);
+
+          const submitBtn = el('button', 'btn btn-brass btn-lg btn-block', 'Sign In');
+          submitBtn.id = 'auth-login-btn';
+          submitBtn.type = 'submit';
+
+          form.onsubmit = async (e) => {
+            e.preventDefault();
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Signing in...';
+            const res = await authService.login({
+              username: userInput.value,
+              password: passInput.value
+            });
+            if (!res.ok) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = 'Sign In';
+              this.onToast(res.error, true);
+              return;
+            }
+            onAuthChanged?.(authService.getState());
+            render(`Welcome back, ${res.account.username}!`);
+          };
+
+          form.append(userGroup, passGroup, submitBtn);
+        } else {
+          const userGroup = el('label', 'field-group');
+          userGroup.appendChild(el('span', 'field-label', 'Username (3–20 characters)'));
+          const userInput = document.createElement('input');
+          userInput.id = 'auth-reg-username';
+          userInput.className = 'text-input';
+          userInput.type = 'text';
+          userInput.placeholder = 'Choose a username';
+          userInput.maxLength = 20;
+          userInput.autocomplete = 'username';
+          userGroup.appendChild(userInput);
+
+          const passGroup = el('label', 'field-group');
+          passGroup.appendChild(el('span', 'field-label', 'Password (min 4 characters)'));
+          const passInput = document.createElement('input');
+          passInput.id = 'auth-reg-password';
+          passInput.className = 'text-input';
+          passInput.type = 'password';
+          passInput.placeholder = 'Create a password';
+          passInput.maxLength = 72;
+          passInput.autocomplete = 'new-password';
+          passGroup.appendChild(passInput);
+
+          const confirmGroup = el('label', 'field-group');
+          confirmGroup.appendChild(el('span', 'field-label', 'Confirm Password'));
+          const confirmInput = document.createElement('input');
+          confirmInput.id = 'auth-reg-confirm';
+          confirmInput.className = 'text-input';
+          confirmInput.type = 'password';
+          confirmInput.placeholder = 'Re-enter password';
+          confirmInput.maxLength = 72;
+          confirmInput.autocomplete = 'new-password';
+          confirmGroup.appendChild(confirmInput);
+
+          const keepLabel = el('label', 'auth-checkbox-row');
+          const keepCheckbox = document.createElement('input');
+          keepCheckbox.id = 'auth-keep-guest';
+          keepCheckbox.type = 'checkbox';
+          keepCheckbox.checked = true;
+          keepLabel.append(keepCheckbox, el('span', '', 'Keep current guest progress (Chips, gear & stats)'));
+
+          const submitBtn = el('button', 'btn btn-brass btn-lg btn-block', 'Create Account');
+          submitBtn.id = 'auth-reg-btn';
+          submitBtn.type = 'submit';
+
+          form.onsubmit = async (e) => {
+            e.preventDefault();
+            if (passInput.value !== confirmInput.value) {
+              this.onToast('Passwords do not match.', true);
+              return;
+            }
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Creating...';
+            const res = await authService.register({
+              username: userInput.value,
+              password: passInput.value,
+              keepGuestProgress: keepCheckbox.checked
+            });
+            if (!res.ok) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = 'Create Account';
+              this.onToast(res.error, true);
+              return;
+            }
+            onAuthChanged?.(authService.getState());
+            render(`Account "${res.account.username}" created — progress saved!`);
+          };
+
+          form.append(userGroup, passGroup, confirmGroup, keepLabel, submitBtn);
+        }
+
+        this.body.appendChild(form);
+        if (notice) this.onToast(notice, isError);
+        return;
+      }
+
+      // Signed-in account overview
+      this.open(
+        'account',
+        'Player Account',
+        authState.mode === 'server'
+          ? 'Your Chips, unlocked cues, cloths, stats, and tuning auto-save to this account.'
+          : 'Your progress is saved privately in this browser for this account.'
+      );
+
+      const panel = el('div', 'mode-panel');
+
+      const hero = el('div', 'account-hero');
+      const heroLeft = el('div', 'account-hero-left');
+      const initial = (authState.username || 'P').charAt(0).toUpperCase();
+      heroLeft.appendChild(el('div', 'account-avatar', initial));
+      const meta = el('div', 'account-meta');
+      meta.appendChild(el('h3', 'account-username', authState.username));
+      const badgeClass = authState.syncStatus === 'error'
+        ? 'sync-badge is-error'
+        : authState.mode === 'local'
+          ? 'sync-badge is-local'
+          : 'sync-badge';
+      const badgeText = authState.syncStatus === 'error'
+        ? 'Sync Issue'
+        : authState.syncStatus === 'saving'
+          ? 'Saving...'
+          : authState.mode === 'local'
+            ? 'Browser Vault'
+            : 'Account Synced';
+      meta.appendChild(el('span', badgeClass, badgeText));
+      heroLeft.appendChild(meta);
+
+      const logoutBtn = el('button', 'btn btn-secondary btn-sm', 'Sign Out');
+      logoutBtn.id = 'auth-logout-btn';
+      logoutBtn.type = 'button';
+      logoutBtn.onclick = async () => {
+        logoutBtn.disabled = true;
+        await authService.logout();
+        onAuthChanged?.(authService.getState());
+        tab = 'login';
+        render('Signed out — back on guest table.');
+      };
+      hero.append(heroLeft, logoutBtn);
+      panel.appendChild(hero);
+
+      // Editable Table Display Name
+      const nameCard = el('div', 'account-backup-box');
+      nameCard.appendChild(el('span', 'field-label', 'Table Display Name'));
+      const nameRow = el('div', 'cheat-inline-row');
+      const nameInput = document.createElement('input');
+      nameInput.id = 'account-player-name';
+      nameInput.className = 'text-input';
+      nameInput.maxLength = 20;
+      nameInput.value = store.profile.playerName || authState.username;
+      const saveNameBtn = el('button', 'btn btn-brass btn-sm', 'Save Name');
+      saveNameBtn.id = 'account-save-name-btn';
+      saveNameBtn.type = 'button';
+      saveNameBtn.onclick = () => {
+        const clean = nameInput.value.trim();
+        if (!clean) {
+          this.onToast('Enter a valid display name.', true);
+          return;
+        }
+        store.setPlayerName(clean);
+        onAuthChanged?.(authService.getState());
+        render(`Display name updated to ${store.profile.playerName}.`);
+      };
+      nameRow.append(nameInput, saveNameBtn);
+      nameCard.appendChild(nameRow);
+      panel.appendChild(nameCard);
+
+      // 6-tile Saved Progress Grid
+      const statsGrid = el('div', 'account-stats-grid');
+      const stats = store.profile.stats;
+      const tiles = [
+        [`${CURRENCY_NAME} Balance`, store.getChips().toLocaleString()],
+        ['Cues Unlocked', `${store.profile.ownedCues.length} / ${CUES.length}`],
+        ['Cloths Unlocked', `${store.profile.ownedCloths.length} / ${CLOTHS.length}`],
+        ['Match Record', `${stats.won}W / ${stats.played}P`],
+        ['Best Streak', String(stats.bestStreak)],
+        [`Total ${CURRENCY_NAME} Earned`, stats.totalChipsEarned.toLocaleString()]
+      ];
+      for (const [label, value] of tiles) {
+        const tile = el('div', 'account-stat-tile');
+        tile.appendChild(el('span', 'account-stat-label', label));
+        tile.appendChild(el('span', 'account-stat-value', value));
+        statsGrid.appendChild(tile);
+      }
+      panel.appendChild(statsGrid);
+
+      // Portable Backup / Restore code
+      const backupBox = el('div', 'account-backup-box');
+      backupBox.appendChild(el('span', 'field-label', 'Transfer / Backup Progress'));
+      const backupInput = document.createElement('textarea');
+      backupInput.id = 'account-backup-input';
+      backupInput.className = 'turn-code-box';
+      backupInput.rows = 2;
+      backupInput.placeholder = 'Paste an AI8P-... backup code here to restore, or click Copy Backup Code below.';
+      const backupRow = el('div', 'async-actions');
+      const exportBtn = el('button', 'btn btn-secondary btn-sm', 'Copy Backup Code');
+      exportBtn.id = 'account-export-btn';
+      exportBtn.type = 'button';
+      exportBtn.onclick = () => {
+        const code = encodeProfileBackup(store.getSerializableProfile());
+        backupInput.value = code;
+        backupInput.select();
+        navigator.clipboard?.writeText(code).catch(() => {});
+        this.onToast('Backup code copied!');
+      };
+      const importBtn = el('button', 'btn btn-brass btn-sm', 'Restore Code');
+      importBtn.id = 'account-import-btn';
+      importBtn.type = 'button';
+      importBtn.onclick = () => {
+        try {
+          authService.importBackupCode(backupInput.value);
+          onAuthChanged?.(authService.getState());
+          render('Progress restored from backup code!');
+        } catch (err) {
+          this.onToast(err.message || 'Invalid backup code.', true);
+        }
+      };
+      backupRow.append(exportBtn, importBtn);
+      backupBox.append(backupInput, backupRow);
+      panel.appendChild(backupBox);
+
+      this.body.appendChild(panel);
+      if (notice) this.onToast(notice, isError);
     };
 
     render();

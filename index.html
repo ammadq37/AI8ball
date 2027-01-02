@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles/main.css?v=17">
+  <link rel="stylesheet" href="styles/main.css?v=18">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -48,6 +48,10 @@
           <span class="chip-icon" aria-hidden="true"></span>
           <span id="wallet-chips">500</span>
           <span class="chip-unit">Chips</span>
+        </button>
+        <button id="btn-account" class="account-btn" type="button" title="Sign In & Saved Progress">
+          <span id="account-dot" class="account-dot" aria-hidden="true" hidden></span>
+          <span id="account-btn-label" class="account-btn-label">Sign in</span>
         </button>
 
         <nav class="quick-actions" aria-label="Game controls">
@@ -171,15 +175,16 @@
       "./src/physics/engine.js": "./src/physics/engine.js?v=17",
       "./src/game/rules.js": "./src/game/rules.js?v=8",
       "./src/game/ai.js": "./src/game/ai.js?v=5",
-      "./src/game/store.js": "./src/game/store.js?v=17",
+      "./src/game/store.js": "./src/game/store.js?v=18",
+      "./src/game/auth.js": "./src/game/auth.js?v=19",
       "./src/game/multiplayer.js": "./src/game/multiplayer.js?v=5",
       "./src/audio/soundEngine.js": "./src/audio/soundEngine.js?v=16",
       "./src/render/tableRenderer.js": "./src/render/tableRenderer.js?v=14",
       "./src/ui/controls.js": "./src/ui/controls.js?v=12",
-      "./src/ui/modals.js": "./src/ui/modals.js?v=17"
+      "./src/ui/modals.js": "./src/ui/modals.js?v=18"
     }
   }
   </script>
-  <script type="module" src="src/main.js?v=17"></script>
+  <script type="module" src="src/main.js?v=18"></script>
 </body>
 </html>
