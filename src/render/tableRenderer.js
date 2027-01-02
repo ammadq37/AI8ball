@@ -772,7 +772,7 @@ export class TableRenderer {
   }
 
   drawAimOverlay(ctx, preview, isTargetLegal, needsCallPocket) {
-    if (!preview || preview.hitType !== 'ball') return;
+    if (!preview) return;
 
     const start = this.worldToScreen(preview.startX, preview.startY);
     const ghost = this.worldToScreen(preview.ghostX, preview.ghostY);
@@ -807,8 +807,8 @@ export class TableRenderer {
       ctx.stroke();
     }
 
-    // Object ball direction vector
-    if (preview.objectPath && isTargetLegal) {
+    // Object ball direction vector (only when aiming at a ball)
+    if (preview.hitType === 'ball' && preview.objectPath && isTargetLegal) {
       const o1 = this.worldToScreen(preview.objectPath.x1, preview.objectPath.y1);
       const o2 = this.worldToScreen(preview.objectPath.x2, preview.objectPath.y2);
       const grad = ctx.createLinearGradient(o1.x, o1.y, o2.x, o2.y);
@@ -823,8 +823,8 @@ export class TableRenderer {
       ctx.stroke();
     }
 
-    // Cue ball post-impact tangent + spin bias curve
-    if (preview.cuePath && preview.cuePath.length >= 2) {
+    // Cue ball post-impact tangent + spin bias curve (only when aiming at a ball)
+    if (preview.hitType === 'ball' && preview.cuePath && preview.cuePath.length >= 2) {
       ctx.strokeStyle = isTargetLegal ? 'rgba(232, 202, 128, 0.72)' : 'rgba(229, 98, 86, 0.5)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();

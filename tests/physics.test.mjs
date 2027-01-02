@@ -503,9 +503,11 @@ test('primary sightline always reaches target balls while directional lines and 
   assert.ok(objLen(dMaple) < objLen(dRose) && objLen(dRose) < objLen(dIvory) && objLen(dIvory) < objLen(dSov));
   assert.ok(cueLen(dMaple) < cueLen(dRose) && cueLen(dRose) < cueLen(dIvory) && cueLen(dIvory) < cueLen(dSov));
 
-  // Aiming away from all balls (straight at top cushion) suppresses objectPath and cuePath
+  // Aiming away from all balls (straight at top cushion) keeps primary aim endpoint while suppressing objectPath and cuePath
   const cushionPreview = computeAimPreview(rack, Math.PI / 2, 0, 0, sovereign, DEFAULT_TABLE_GEOMETRY);
   assert.equal(cushionPreview.hitType, 'cushion');
+  assert.ok(Number.isFinite(cushionPreview.ghostX) && Number.isFinite(cushionPreview.ghostY));
+  assert.ok(cushionPreview.ghostY > 0.5, `Expected primary aim endpoint at top cushion (y > 0.5), got ${cushionPreview.ghostY}`);
   assert.equal(cushionPreview.targetBallId, null);
   assert.equal(cushionPreview.objectPath, null);
   assert.equal(cushionPreview.cuePath, null);
