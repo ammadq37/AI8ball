@@ -811,7 +811,11 @@ export class ModalManager {
         if (res.kind === 'chips' && res.amount > 0) {
           onChipsAdded?.(res.amount);
         }
-        if ((res.kind === 'cue' || res.kind === 'reset') && res.cue) {
+        if (res.kind === 'reset') {
+          selectedCueId = store.profile.equippedCueId;
+          if (res.cue) this.onEquipChanged('cue', res.cue, true);
+          if (res.cloth) this.onEquipChanged('cloth', res.cloth, true);
+        } else if (res.kind === 'cue' && res.cue) {
           this.onEquipChanged('cue', res.cue, true);
         }
         render(res.message, false);

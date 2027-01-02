@@ -104,14 +104,23 @@ test('applyCheatCode handles RICH, JACKPOT, MAXCUE, UNLOCKALL, RESET (including 
   assert.equal(unlock.ok, true);
   assert.equal(s.profile.ownedCues.length, CUES.length);
   assert.equal(s.profile.ownedCloths.length, CLOTHS.length);
+  assert.equal(s.equipCue('gilded-sovereign').ok, true);
+  assert.equal(s.equipCloth('pro-electric-blue').ok, true);
 
   const reset = s.applyCheatCode('reset');
   assert.equal(reset.ok, true);
   assert.equal(reset.kind, 'reset');
   assert.equal(reset.balance, STARTING_CHIPS);
   assert.equal(s.getChips(), STARTING_CHIPS);
+  assert.deepEqual(s.profile.ownedCues, [CUES[0].id]);
+  assert.deepEqual(s.profile.ownedCloths, [CLOTHS[0].id]);
+  assert.equal(s.profile.equippedCueId, CUES[0].id);
+  assert.equal(s.profile.equippedClothId, CLOTHS[0].id);
+  assert.equal(s.ownsCue('gilded-sovereign'), false);
+  assert.equal(s.ownsCloth('pro-electric-blue'), false);
   assert.equal(s.hasCueOverride('maple-house'), false);
   assert.equal(s.getEquippedCue().power, getCueById('maple-house').power);
+  assert.equal(reset.cloth.id, CLOTHS[0].id);
 
   // Also resets Chips upward from 0 back to STARTING_CHIPS
   s.cheatSetChips(0);

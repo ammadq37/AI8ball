@@ -432,13 +432,18 @@ export class ProfileStore {
     if (code === 'RESET') {
       this.profile.cueStatOverrides = {};
       this.profile.chips = STARTING_CHIPS;
+      this.profile.ownedCues = [CUES[0].id];
+      this.profile.ownedCloths = [CLOTHS[0].id];
+      this.profile.equippedCueId = CUES[0].id;
+      this.profile.equippedClothId = CLOTHS[0].id;
       this.save();
       return {
         ok: true,
         kind: 'reset',
         cue: this.getEquippedCue(),
+        cloth: this.getEquippedCloth(),
         balance: this.profile.chips,
-        message: `Code ${code}: Cue stats and Chips reset to defaults (${STARTING_CHIPS.toLocaleString()} Chips).`
+        message: `Code ${code}: Cue stats, Chips, and owned gear reset to defaults (${STARTING_CHIPS.toLocaleString()} Chips).`
       };
     }
     return { ok: false, error: `Unknown code "${code}". Try RICH, JACKPOT, MAXCUE, UNLOCKALL, or RESET.` };
